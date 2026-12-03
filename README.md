@@ -39,6 +39,7 @@ handful of ioctls on the render node, described in
 | `DXGDRM_SHIFT_VBLANK` | Moves the virtual vblank in time, to line the frames up with the client's monitor. |
 | `DXGDRM_FENCE_FROM_EVENTFD` | The fence conversion above. |
 | `DXGDRM_DMABUF_TO_SHARED` | Gives the shared handle inside a dma-buf exported from a wrapped one, for an importer's `OpenSharedHandle`. |
+| `DXGDRM_CLAIM_HOST_RESOURCE` | Trades the token a Windows process got from `D3DKMTDuplicateHandle` for a shared handle fd ([0024](docs/adr/0024-resources-shared-by-the-host.md)). |
 
 A framebuffer is one of two things:
 

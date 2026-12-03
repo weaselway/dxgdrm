@@ -22,6 +22,10 @@ endif
 
 obj-m += dxgdrm.o
 
+# dxgdrm.c uses dxgkrnl's internal structs to take resources the host shares
+# with the VM, see "Host resources" there.
+ccflags-y += -I$(srctree)/drivers/hv/dxgkrnl
+
 all:
 	$(MAKE) -C $(KDIR) M=$(CURDIR) $(KBUILD_ARGS) modules
 

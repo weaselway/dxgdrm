@@ -35,6 +35,7 @@ and of weaselwayd are in weaselway's `docs/adr`, and are referred to as
 | [0021](0021-shared-handles-leave-as-dma-bufs.md) | Wrapped shared handles can leave as dma-bufs | Accepted |
 | [0022](0022-kernel-trees-from-wsl-kernel.md) | Kernel trees come from wsl-kernel, with a pinned nixpkgs | Accepted |
 | [0023](0023-fixed-set-of-outputs.md) | A fixed set of outputs, connected by the presenter | Accepted |
+| [0024](0024-resources-shared-by-the-host.md) | The module takes resources the host shares with the VM | Accepted |
 
 ## Known risks
 
@@ -56,3 +57,6 @@ Found while writing these records, details in the linked files:
   ([0015](0015-cursor-plane-behaviour.md)).
 - The container build and CI were untested for kernels without DRM core when
   that support was added ([0017](0017-drm-core-as-modules.md)).
+- Host sharing hooks dxgkrnl internals and an undocumented Windows message;
+  a kernel or Windows update can break it, and a share that races the hook
+  fails after 5 s ([0024](0024-resources-shared-by-the-host.md)).

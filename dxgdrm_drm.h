@@ -61,6 +61,28 @@ struct drm_dxgdrm_dmabuf_to_shared {
 	__s32 shared_fd;
 };
 
+/**
+ * struct drm_dxgdrm_claim_host_resource - take a resource Windows shared
+ *
+ * A Windows process can give a D3D shared resource to the VM with
+ * D3DKMTDuplicateHandle. It gets back a token, a random 64-bit number, and
+ * passes it to a Linux process by its own means. That process trades the
+ * token for a shared handle fd here, which it opens like any other
+ * (OpenSharedHandle, or an EGL dma-buf import with the d3d12 Mesa driver).
+ * Each token works once and expires 10 s after the share. Fails with
+ * -ENOENT for an unknown or expired token, and with -ENODEV if the module
+ * could not hook into dxgkrnl (see the kernel log). Since driver version
+ * 1.3.
+ */
+struct drm_dxgdrm_claim_host_resource {
+	/** @token: in, as D3DKMTDuplicateHandle returned it on Windows. */
+	__u64 token;
+	/** @fd: out, the shared handle. */
+	__s32 fd;
+	/** @pad: must be 0. */
+	__u32 pad;
+};
+
 /*
  * The presenter side of the virtual display.
  *
@@ -183,6 +205,15 @@ struct drm_dxgdrm_get_frame {
 	/** @cursor_fd: like @fd, if DXGDRM_FRAME_CURSOR_SHARED. */
 	__s32 cursor_fd;
 	__u32 pad;
+
+	/**
+	 * @luid_low: the LUID of the Windows adapter the primary plane's
+	 * shared handle lives on, if DXGDRM_FRAME_SHARED; otherwise 0. This is
+	 * the host's own adapter LUID, the one DXGI reports on Windows, not the
+	 * one the VM sees. Since driver version 1.3.
+	 */
+	__u32 luid_low;
+	__s32 luid_high;
 };
 
 #define DXGDRM_PLANE_PRIMARY	0
@@ -286,6 +317,7 @@ struct drm_dxgdrm_shift_vblank {
 #define DRM_DXGDRM_SET_MODE		0x04
 #define DRM_DXGDRM_SHIFT_VBLANK		0x05
 #define DRM_DXGDRM_DMABUF_TO_SHARED	0x06
+#define DRM_DXGDRM_CLAIM_HOST_RESOURCE	0x07
 
 #define DRM_IOCTL_DXGDRM_FENCE_FROM_EVENTFD				\
 	DRM_IOWR(DRM_COMMAND_BASE + DRM_DXGDRM_FENCE_FROM_EVENTFD,	\
@@ -308,6 +340,9 @@ struct drm_dxgdrm_shift_vblank {
 #define DRM_IOCTL_DXGDRM_DMABUF_TO_SHARED				\
 	DRM_IOWR(DRM_COMMAND_BASE + DRM_DXGDRM_DMABUF_TO_SHARED,	\
 		 struct drm_dxgdrm_dmabuf_to_shared)
+#define DRM_IOCTL_DXGDRM_CLAIM_HOST_RESOURCE				\
+	DRM_IOWR(DRM_COMMAND_BASE + DRM_DXGDRM_CLAIM_HOST_RESOURCE,	\
+		 struct drm_dxgdrm_claim_host_resource)
 
 #if defined(__cplusplus)
 }

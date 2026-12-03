@@ -53,13 +53,16 @@
 
 #include <linux/dma-fence.h>
 #include <linux/eventfd.h>
+#include <linux/anon_inodes.h>
 #include <linux/fdtable.h>
 #include <linux/file.h>
 #include <linux/irq_work.h>
+#include <linux/kprobes.h>
 #include <linux/magic.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/poll.h>
+#include <linux/random.h>
 #include <linux/slab.h>
 #include <linux/sync_file.h>
 #include <linux/timer.h>
@@ -92,6 +95,10 @@
 #include <drm/drm_vma_manager.h>
 
 #include "dxgdrm_drm.h"
+
+/* dxgkrnl's internal headers, from the kernel tree (see the Makefile). */
+#include "dxgkrnl.h"
+#include "dxgvmbus.h"
 
 #define DRIVER_NAME	"dxgdrm"
 #define DRIVER_DESC	"Render node and virtual display for the WSL d3d12 Mesa driver"
@@ -628,6 +635,524 @@ static int dxgdrm_dmabuf_to_shared_ioctl(struct drm_device *dev, void *data,
 out:
 	drm_gem_object_put(obj);
 	return fd < 0 ? fd : 0;
+}
+
+/*
+ * Host resources.
+ *
+ * A Windows process can give a D3D shared resource to the VM with
+ * D3DKMTDuplicateHandle, at Medium integrity, with no elevation. The
+ * Windows dxgkrnl sends DXGK_VMBCOMMAND_DUPLICATEHANDLE_HOST (5) on the global
+ * VMBus channel and waits up to 5 s for a COMPLETETRANSACTION reply. Its
+ * 64-bit payload is what the Windows caller gets back as the handle. The
+ * Linux dxgkrnl does not know command 5: it logs "unexpected host message"
+ * and never replies, so the call fails after 5 s.
+ *
+ * So this module looks at the channel's inbound ring before dxgkrnl does.
+ * It copies each command 5 to a work item and turns the packet in the ring
+ * into a SENDWNFNOTIFICATION, which dxgkrnl ignores. The work item builds a
+ * dxgsharedresource the way dxgkrnl's own open-by-NT-handle path would, wraps
+ * it in a "dxgresource" file with dxgkrnl's file operations, and replies with
+ * a random token for it. The token reaches a Linux process by other means
+ * (the viewer sends it over RDP), which trades it for an fd with
+ * DXGDRM_CLAIM_HOST_RESOURCE. To everything on Linux that fd is a shared
+ * handle like the ones dxgkrnl makes.
+ *
+ * dxgkrnl is built into the kernel and exports none of this, so its symbols
+ * come from kallsyms. If anything is missing, host sharing stays off and the
+ * rest of the module works as before.
+ *
+ * The packet layout was found by disassembling the Windows dxgkrnl.sys; see
+ * docs/adr/0024-resources-shared-by-the-host.md.
+ */
+
+#define DXGDRM_DUPLICATEHANDLE_HOST	5
+#define DXGDRM_HOST_SLOTS		32
+#define DXGDRM_HOST_TTL			(10 * HZ)
+#define DXGDRM_HOST_MAX_PACKET		SZ_64K
+
+/* Command 5, host to VM. Followed by the resource's private data, its
+ * runtime data, and per allocation a dxgdrm_host_alloc and its private
+ * data. */
+struct dxgdrm_host_dup {
+	struct dxgkvmb_command_host_to_vm hdr;
+	struct winluid host_adapter_luid;
+	u64 transaction_id;
+	u64 target_process;
+	u32 desired_access;
+	u32 host_shared_handle;
+	u32 host_keyed_mutex_handle;
+	u32 host_sync_object_handle;
+	u32 resource_priv_data_size;
+	u32 runtime_data_size;
+	u32 num_allocations;
+	u32 pad0;
+	u32 shared_res_flags;
+	u32 runtime_data_size2;
+	u32 resource_priv_data_size2;
+} __packed;
+
+struct dxgdrm_host_alloc {
+	u32 alloc_flags;
+	u32 priv_data_size;
+	u8 describe_alloc[0x30];
+} __packed;
+
+/* COMPLETETRANSACTION, VM to host. */
+struct dxgdrm_host_complete {
+	struct dxgkvmb_command_vm_to_host hdr;
+	s32 status;
+	u32 pad;
+	u64 transaction_id;
+	u32 data_size;
+	u32 pad2;
+	u64 token;
+} __packed;
+
+/* dxgvmb_ext_header, which dxgkrnl keeps in dxgvmbus.c. */
+struct dxgdrm_host_ext_header {
+	u32 command_offset;
+	u32 reserved;
+	struct winluid vgpu_luid;
+};
+
+struct dxgdrm_host_work {
+	struct work_struct work;
+	u32 len;
+	u8 data[];
+};
+
+struct dxgdrm_host_slot {
+	u64 token;
+	struct file *file;
+	unsigned long expires;
+};
+
+static struct {
+	struct dxgdriver *drv;
+	const struct file_operations *resource_fops;
+	struct dxgsharedresource *(*sharedresource_create)(struct dxgadapter *);
+	void (*sharedresource_destroy)(struct kref *);
+	int (*send_sync_msg)(struct dxgvmbuschannel *, void *, u32, void *, u32);
+	int (*acquire_channel_lock)(void);
+	void (*release_channel_lock)(void);
+	void (*acquire_adapter_list_lock)(enum dxglockstate);
+	void (*release_adapter_list_lock)(enum dxglockstate);
+
+	struct vmbus_channel *channel;
+	void (*receive)(void *ctx);
+
+	struct mutex lock;
+	struct dxgdrm_host_slot slots[DXGDRM_HOST_SLOTS];
+} host = {
+	.lock = __MUTEX_INITIALIZER(host.lock),
+};
+
+static void dxgdrm_host_complete(u64 transaction_id, s32 status, u64 token)
+{
+	struct dxgglobal *g = host.drv->dxgglobal;
+	struct {
+		struct dxgdrm_host_ext_header ext;
+		struct dxgdrm_host_complete cmd;
+	} __packed msg = {};
+	struct dxgdrm_host_complete *cmd = &msg.cmd;
+	struct ntstatus result = {};
+	void *buf = cmd;
+	u32 size = sizeof(*cmd);
+	int ret;
+
+	if (g->vmbus_ver >= DXGK_VMBUS_INTERFACE_VERSION) {
+		msg.ext.command_offset = sizeof(msg.ext);
+		buf = &msg;
+		size = sizeof(msg);
+	}
+	cmd->hdr.channel_type = DXGKVMB_VM_TO_HOST;
+	cmd->hdr.command_type = DXGK_VMBCOMMAND_COMPLETETRANSACTION;
+	cmd->status = status;
+	cmd->transaction_id = transaction_id;
+	cmd->data_size = sizeof(cmd->token);
+	cmd->token = token;
+
+	ret = host.acquire_channel_lock();
+	if (ret < 0)
+		return;
+	ret = host.send_sync_msg(&g->channel, buf, size, &result,
+				 sizeof(result));
+	host.release_channel_lock();
+	if (ret < 0 || result.v)
+		pr_warn("dxgdrm: host share reply failed: %d, 0x%x\n", ret,
+			result.v);
+}
+
+/* Takes out the slots whose time is up; the caller fputs them, outside
+ * host.lock. Called with host.lock held. */
+static unsigned int dxgdrm_host_expire(struct file **expired)
+{
+	unsigned int i, n = 0;
+
+	for (i = 0; i < DXGDRM_HOST_SLOTS; i++) {
+		struct dxgdrm_host_slot *s = &host.slots[i];
+
+		if (s->file && time_after(jiffies, s->expires)) {
+			expired[n++] = s->file;
+			s->file = NULL;
+		}
+	}
+	return n;
+}
+
+static void dxgdrm_host_put_files(struct file **files, unsigned int n)
+{
+	while (n--)
+		fput(files[n]);
+}
+
+/* Returns the token, or 0 if all slots are taken. Consumes @file. */
+static u64 dxgdrm_host_add(struct file *file)
+{
+	struct file *expired[DXGDRM_HOST_SLOTS];
+	unsigned int i, n;
+	u64 token;
+
+	do
+		token = get_random_u64();
+	while (!token);
+
+	mutex_lock(&host.lock);
+	n = dxgdrm_host_expire(expired);
+	for (i = 0; i < DXGDRM_HOST_SLOTS; i++) {
+		struct dxgdrm_host_slot *s = &host.slots[i];
+
+		if (!s->file) {
+			s->token = token;
+			s->file = file;
+			s->expires = jiffies + DXGDRM_HOST_TTL;
+			file = NULL;
+			break;
+		}
+	}
+	mutex_unlock(&host.lock);
+
+	dxgdrm_host_put_files(expired, n);
+	if (file) {
+		fput(file);
+		return 0;
+	}
+	return token;
+}
+
+/* dxgsharedresource_destroy() vfree()s what it holds. */
+static void *dxgdrm_vdup(const void *src, size_t len)
+{
+	void *p = vmalloc(len);
+
+	if (p)
+		memcpy(p, src, len);
+	return p;
+}
+
+/* Copies the data after the packet header into @sr. Called with the adapter
+ * list lock held, which keeps @sr->adapter alive. */
+static s32 dxgdrm_host_fill(struct dxgsharedresource *sr,
+			    const struct dxgdrm_host_dup *pkt, u32 len)
+{
+	const u8 *p = (const u8 *)(pkt + 1), *end = (const u8 *)pkt + len;
+	size_t alloc_priv = 0;
+	const u8 *allocs;
+	u8 *dst;
+	u32 i;
+
+	if (pkt->resource_priv_data_size > end - p ||
+	    pkt->runtime_data_size > end - p - pkt->resource_priv_data_size)
+		return STATUS_INVALID_PARAMETER;
+
+	/* Size the allocations' private data first. */
+	allocs = p + pkt->resource_priv_data_size + pkt->runtime_data_size;
+	for (i = 0, dst = (u8 *)allocs; i < pkt->num_allocations; i++) {
+		const struct dxgdrm_host_alloc *a = (const void *)dst;
+
+		if (sizeof(*a) > end - dst ||
+		    a->priv_data_size > end - dst - sizeof(*a))
+			return STATUS_INVALID_PARAMETER;
+		alloc_priv += a->priv_data_size;
+		dst += sizeof(*a) + a->priv_data_size;
+	}
+
+	sr->host_shared_handle_nt.v = pkt->host_shared_handle;
+	sr->host_shared_handle_nt_reference = 1;
+	sr->sealed = 1;
+	sr->resource_private_data_size = pkt->resource_priv_data_size;
+	sr->runtime_private_data_size = pkt->runtime_data_size;
+	sr->allocation_count = pkt->num_allocations;
+	sr->alloc_private_data_size = alloc_priv;
+
+	if (pkt->resource_priv_data_size) {
+		sr->resource_private_data =
+			dxgdrm_vdup(p, pkt->resource_priv_data_size);
+		if (!sr->resource_private_data)
+			return STATUS_NO_MEMORY;
+		p += pkt->resource_priv_data_size;
+	}
+	if (pkt->runtime_data_size) {
+		sr->runtime_private_data = dxgdrm_vdup(p, pkt->runtime_data_size);
+		if (!sr->runtime_private_data)
+			return STATUS_NO_MEMORY;
+		p += pkt->runtime_data_size;
+	}
+	if (!pkt->num_allocations)
+		return 0;
+
+	sr->alloc_info = vzalloc(array_size(pkt->num_allocations,
+					    sizeof(*sr->alloc_info)));
+	if (!sr->alloc_info)
+		return STATUS_NO_MEMORY;
+	if (alloc_priv) {
+		sr->alloc_private_data = vzalloc(alloc_priv);
+		if (!sr->alloc_private_data)
+			return STATUS_NO_MEMORY;
+	}
+	for (i = 0, dst = sr->alloc_private_data; i < pkt->num_allocations; i++) {
+		const struct dxgdrm_host_alloc *a = (const void *)p;
+
+		p += sizeof(*a);
+		sr->alloc_info[i].private_data_size = a->priv_data_size;
+		memcpy(dst, p, a->priv_data_size);
+		dst += a->priv_data_size;
+		p += a->priv_data_size;
+	}
+	return 0;
+}
+
+static void dxgdrm_host_work(struct work_struct *work)
+{
+	struct dxgdrm_host_work *w =
+		container_of(work, struct dxgdrm_host_work, work);
+	const struct dxgdrm_host_dup *pkt = (const void *)w->data;
+	struct dxgglobal *g = host.drv->dxgglobal;
+	struct dxgsharedresource *sr = NULL;
+	struct dxgadapter *adapter;
+	struct file *file = NULL;
+	s32 status = STATUS_INVALID_PARAMETER;
+	u64 token = 0;
+
+	if (w->len < sizeof(*pkt))
+		goto out;
+
+	host.acquire_adapter_list_lock(DXGLOCK_SHARED);
+	list_for_each_entry(adapter, &g->adapter_list_head, adapter_list_entry) {
+		if (adapter->host_adapter_luid.a != pkt->host_adapter_luid.a ||
+		    adapter->host_adapter_luid.b != pkt->host_adapter_luid.b)
+			continue;
+
+		sr = host.sharedresource_create(adapter);
+		if (!sr) {
+			status = STATUS_NO_MEMORY;
+			break;
+		}
+		status = dxgdrm_host_fill(sr, pkt, w->len);
+		break;
+	}
+	host.release_adapter_list_lock(DXGLOCK_SHARED);
+
+	if (!sr) {
+		pr_warn("dxgdrm: host shared a resource of an unknown adapter %x:%x\n",
+			pkt->host_adapter_luid.b, pkt->host_adapter_luid.a);
+		goto out;
+	}
+	if (status)
+		goto out;
+
+	/* The file takes over our reference on sr. */
+	file = anon_inode_getfile("dxgresource", host.resource_fops, sr, 0);
+	if (IS_ERR(file)) {
+		status = STATUS_NO_MEMORY;
+		goto out;
+	}
+	sr = NULL;
+
+	token = dxgdrm_host_add(file);
+	if (!token)
+		status = STATUS_NO_MEMORY;
+out:
+	if (sr)
+		kref_put(&sr->sresource_kref, host.sharedresource_destroy);
+	if (w->len >= sizeof(*pkt))
+		dxgdrm_host_complete(pkt->transaction_id, status, token);
+	kfree(w);
+}
+
+/*
+ * Runs instead of dxgkrnl's dxgvmbuschannel_receive() for the global channel,
+ * in the channel's tasklet. Reads the packets the original is about to
+ * consume, without moving the ring's read index, and then calls it.
+ *
+ * shortcut: a command 5 that arrives after this scan but before the original
+ * empties the ring reaches dxgkrnl, which drops it; the Windows call then
+ * fails after 5 s and the viewer falls back to copying. Hooking the receive
+ * loop itself would need a kernel patch.
+ */
+static void dxgdrm_host_receive(void *ctx)
+{
+	struct hv_ring_buffer_info *rbi = &host.channel->inbound;
+	u32 size = rbi->ring_datasize;
+	u32 read = rbi->priv_read_index;
+	u32 write = virt_load_acquire(&rbi->ring_buffer->write_index);
+	u32 avail = write >= read ? write - read : size - read + write;
+	u32 done = 0;
+
+	/* The ring is mapped twice in a row, so a packet that wraps around
+	 * still reads as one piece. */
+	while (avail - done >= sizeof(struct vmpacket_descriptor)) {
+		struct vmpacket_descriptor *desc =
+			hv_get_ring_buffer(rbi) + (read + done) % size;
+		u32 len = READ_ONCE(desc->len8) << 3;
+		u32 offset = READ_ONCE(desc->offset8) << 3;
+		struct dxgkvmb_command_host_to_vm *hdr = (void *)desc + offset;
+		struct dxgdrm_host_work *w;
+
+		/* Each packet is followed by the 8-byte ring index. */
+		if (len < sizeof(*desc) || len + sizeof(u64) > avail - done)
+			break;
+		done += len + sizeof(u64);
+
+		if (desc->type != VM_PKT_DATA_INBAND || offset > len ||
+		    len - offset < sizeof(*hdr) ||
+		    hdr->command_type != DXGDRM_DUPLICATEHANDLE_HOST ||
+		    len - offset > DXGDRM_HOST_MAX_PACKET)
+			continue;
+
+		w = kmalloc(struct_size(w, data, len - offset), GFP_ATOMIC);
+		if (w) {
+			INIT_WORK(&w->work, dxgdrm_host_work);
+			w->len = len - offset;
+			memcpy(w->data, hdr, w->len);
+			queue_work(dxgdrm_wq, &w->work);
+		}
+		hdr->command_type = DXGK_VMBCOMMAND_SENDWNFNOTIFICATION;
+	}
+
+	host.receive(ctx);
+}
+
+static void dxgdrm_host_init(void)
+{
+	struct kprobe kp = { .symbol_name = "kallsyms_lookup_name" };
+	unsigned long (*lookup)(const char *name);
+	struct dxgglobal *g;
+
+	if (register_kprobe(&kp) < 0) {
+		pr_info("dxgdrm: no kprobes, host sharing is off\n");
+		return;
+	}
+	lookup = (void *)kp.addr;
+	unregister_kprobe(&kp);
+
+	host.drv = (void *)lookup("dxgdrv");
+	host.resource_fops = (void *)lookup("dxg_resource_fops");
+	host.sharedresource_create = (void *)lookup("dxgsharedresource_create");
+	host.sharedresource_destroy = (void *)lookup("dxgsharedresource_destroy");
+	host.send_sync_msg = (void *)lookup("dxgvmb_send_sync_msg");
+	host.acquire_channel_lock = (void *)lookup("dxgglobal_acquire_channel_lock");
+	host.release_channel_lock = (void *)lookup("dxgglobal_release_channel_lock");
+	host.acquire_adapter_list_lock = (void *)lookup("dxgglobal_acquire_adapter_list_lock");
+	host.release_adapter_list_lock = (void *)lookup("dxgglobal_release_adapter_list_lock");
+
+	if (!host.drv || !host.resource_fops || !host.sharedresource_create ||
+	    !host.sharedresource_destroy || !host.send_sync_msg ||
+	    !host.acquire_channel_lock || !host.release_channel_lock ||
+	    !host.acquire_adapter_list_lock || !host.release_adapter_list_lock) {
+		pr_info("dxgdrm: dxgkrnl symbols missing, host sharing is off\n");
+		return;
+	}
+
+	/* shortcut: the channel is set up long before udev loads us; if it
+	 * is not, sharing stays off until the module is reloaded. */
+	g = host.drv->dxgglobal;
+	if (!g || !g->global_channel_initialized || !g->channel.channel) {
+		pr_info("dxgdrm: dxgkrnl channel not ready, host sharing is off\n");
+		return;
+	}
+
+	host.channel = g->channel.channel;
+	host.receive = host.channel->onchannel_callback;
+	WRITE_ONCE(host.channel->onchannel_callback, dxgdrm_host_receive);
+}
+
+/* Before dxgdrm_wq is destroyed, which runs the work items left. */
+static void dxgdrm_host_unhook(void)
+{
+	if (!host.channel)
+		return;
+	WRITE_ONCE(host.channel->onchannel_callback, host.receive);
+	/* Waits for a dxgdrm_host_receive() still running. */
+	tasklet_disable(&host.channel->callback_event);
+	tasklet_enable(&host.channel->callback_event);
+}
+
+/* After the work items are done. */
+static void dxgdrm_host_exit(void)
+{
+	unsigned int i;
+
+	for (i = 0; i < DXGDRM_HOST_SLOTS; i++) {
+		if (host.slots[i].file)
+			fput(host.slots[i].file);
+	}
+}
+
+static int dxgdrm_claim_host_resource_ioctl(struct drm_device *dev,
+					    void *data, struct drm_file *file)
+{
+	struct drm_dxgdrm_claim_host_resource *args = data;
+	struct file *expired[DXGDRM_HOST_SLOTS];
+	struct file *shared = NULL;
+	unsigned int i, n;
+	int fd;
+
+	if (args->pad)
+		return -EINVAL;
+	if (!host.channel)
+		return -ENODEV;
+
+	fd = get_unused_fd_flags(O_CLOEXEC);
+	if (fd < 0)
+		return fd;
+
+	mutex_lock(&host.lock);
+	n = dxgdrm_host_expire(expired);
+	for (i = 0; args->token && i < DXGDRM_HOST_SLOTS; i++) {
+		struct dxgdrm_host_slot *s = &host.slots[i];
+
+		if (s->file && s->token == args->token) {
+			shared = s->file;
+			s->file = NULL;
+			break;
+		}
+	}
+	mutex_unlock(&host.lock);
+	dxgdrm_host_put_files(expired, n);
+
+	if (!shared) {
+		put_unused_fd(fd);
+		return -ENOENT;
+	}
+	fd_install(fd, shared);
+	args->fd = fd;
+	return 0;
+}
+
+/* The host adapter of a shared handle, or 0 for an unknown file. */
+static void dxgdrm_shared_luid(struct file *shared, u32 *low, s32 *high)
+{
+	struct dxgsharedresource *sr;
+
+	*low = 0;
+	*high = 0;
+	if (!host.resource_fops || shared->f_op != host.resource_fops)
+		return;
+	sr = shared->private_data;
+	*low = sr->adapter->host_adapter_luid.a;
+	*high = sr->adapter->host_adapter_luid.b;
 }
 
 /*
@@ -1418,6 +1943,8 @@ static int dxgdrm_get_frame_ioctl(struct drm_device *dev, void *data,
 			fd_install(fd, get_file(gem->shared));
 			args->fd = fd;
 			args->flags |= DXGDRM_FRAME_SHARED;
+			dxgdrm_shared_luid(gem->shared, &args->luid_low,
+					   &args->luid_high);
 		} else {
 			args->flags |= DXGDRM_FRAME_DUMB;
 		}
@@ -1628,6 +2155,8 @@ static const struct drm_ioctl_desc dxgdrm_ioctls[] = {
 			  DRM_RENDER_ALLOW),
 	DRM_IOCTL_DEF_DRV(DXGDRM_DMABUF_TO_SHARED, dxgdrm_dmabuf_to_shared_ioctl,
 			  DRM_RENDER_ALLOW),
+	DRM_IOCTL_DEF_DRV(DXGDRM_CLAIM_HOST_RESOURCE,
+			  dxgdrm_claim_host_resource_ioctl, DRM_RENDER_ALLOW),
 };
 
 /* A presenter waits for the next commit in poll(), next to its sockets, and
@@ -1697,8 +2226,9 @@ static const struct drm_driver dxgdrm_driver = {
 	.desc			= DRIVER_DESC,
 	.major			= 1,
 	/* 1.1: DXGDRM_DMABUF_TO_SHARED
-	 * 1.2: DXGDRM_MAX_OUTPUTS outputs; the presenter ioctls take one */
-	.minor			= 2,
+	 * 1.2: DXGDRM_MAX_OUTPUTS outputs; the presenter ioctls take one
+	 * 1.3: DXGDRM_CLAIM_HOST_RESOURCE, the adapter LUID in GET_FRAME */
+	.minor			= 3,
 	.patchlevel		= 0,
 };
 
@@ -1794,6 +2324,7 @@ static int __init dxgdrm_init(void)
 		goto err_driver;
 	}
 
+	dxgdrm_host_init();
 	return 0;
 
 err_driver:
@@ -1805,11 +2336,13 @@ err_wq:
 
 static void __exit dxgdrm_exit(void)
 {
+	dxgdrm_host_unhook();
 	platform_device_unregister(dxgdrm_pdev);
 	platform_driver_unregister(&dxgdrm_platform_driver);
 	/* Every fence holds a module reference until its release work runs,
 	 * so by now only the tail of those work items can be left. */
 	destroy_workqueue(dxgdrm_wq);
+	dxgdrm_host_exit();
 	/* kfree_rcu() needs nothing from us, but be tidy. */
 	rcu_barrier();
 }
