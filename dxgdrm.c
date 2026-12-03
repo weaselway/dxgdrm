@@ -648,9 +648,10 @@ out:
  * Linux dxgkrnl does not know command 5: it logs "unexpected host message"
  * and never replies, so the call fails after 5 s.
  *
- * So this module looks at the channel's inbound ring before dxgkrnl does.
- * It copies each command 5 to a work item and turns the packet in the ring
- * into a SENDWNFNOTIFICATION, which dxgkrnl ignores. The work item builds a
+ * So this module sees each packet of the channel right before dxgkrnl does,
+ * through return probes on the VMBus packet iterator. It copies each command
+ * 5 to a work item and turns dxgkrnl's copy of the packet into a
+ * SENDWNFNOTIFICATION, which dxgkrnl ignores. The work item builds a
  * dxgsharedresource the way dxgkrnl's own open-by-NT-handle path would, wraps
  * it in a "dxgresource" file with dxgkrnl's file operations, and replies with
  * a random token for it. The token reaches a Linux process by other means
@@ -740,7 +741,6 @@ static struct {
 	void (*release_adapter_list_lock)(enum dxglockstate);
 
 	struct vmbus_channel *channel;
-	void (*receive)(void *ctx);
 
 	struct mutex lock;
 	struct dxgdrm_host_slot slots[DXGDRM_HOST_SLOTS];
@@ -982,57 +982,66 @@ out:
 }
 
 /*
- * Runs instead of dxgkrnl's dxgvmbuschannel_receive() for the global channel,
- * in the channel's tasklet. Reads the packets the original is about to
- * consume, without moving the ring's read index, and then calls it.
- *
- * shortcut: a command 5 that arrives after this scan but before the original
- * empties the ring reaches dxgkrnl, which drops it; the Windows call then
- * fails after 5 s and the viewer falls back to copying. Hooking the receive
- * loop itself would need a kernel patch.
+ * dxgkrnl reads the global channel with foreach_vmbus_pkt(), which gets each
+ * packet from hv_pkt_iter_first() or __hv_pkt_iter_next(). Both return a
+ * private copy of the packet (up to the channel's 128 KiB max_pkt_size), so
+ * a return probe on each sees the packet right before dxgkrnl does and can
+ * change the copy. __hv_pkt_iter_next() ends in hv_pkt_iter_first(), so a
+ * packet may pass both probes; the second sees it rewritten and skips it.
  */
-static void dxgdrm_host_receive(void *ctx)
+static int dxgdrm_host_entry(struct kretprobe_instance *ri,
+			     struct pt_regs *regs)
 {
-	struct hv_ring_buffer_info *rbi = &host.channel->inbound;
-	u32 size = rbi->ring_datasize;
-	u32 read = rbi->priv_read_index;
-	u32 write = virt_load_acquire(&rbi->ring_buffer->write_index);
-	u32 avail = write >= read ? write - read : size - read + write;
-	u32 done = 0;
-
-	/* The ring is mapped twice in a row, so a packet that wraps around
-	 * still reads as one piece. */
-	while (avail - done >= sizeof(struct vmpacket_descriptor)) {
-		struct vmpacket_descriptor *desc =
-			hv_get_ring_buffer(rbi) + (read + done) % size;
-		u32 len = READ_ONCE(desc->len8) << 3;
-		u32 offset = READ_ONCE(desc->offset8) << 3;
-		struct dxgkvmb_command_host_to_vm *hdr = (void *)desc + offset;
-		struct dxgdrm_host_work *w;
-
-		/* Each packet is followed by the 8-byte ring index. */
-		if (len < sizeof(*desc) || len + sizeof(u64) > avail - done)
-			break;
-		done += len + sizeof(u64);
-
-		if (desc->type != VM_PKT_DATA_INBAND || offset > len ||
-		    len - offset < sizeof(*hdr) ||
-		    hdr->command_type != DXGDRM_DUPLICATEHANDLE_HOST ||
-		    len - offset > DXGDRM_HOST_MAX_PACKET)
-			continue;
-
-		w = kmalloc(struct_size(w, data, len - offset), GFP_ATOMIC);
-		if (w) {
-			INIT_WORK(&w->work, dxgdrm_host_work);
-			w->len = len - offset;
-			memcpy(w->data, hdr, w->len);
-			queue_work(dxgdrm_wq, &w->work);
-		}
-		hdr->command_type = DXGK_VMBCOMMAND_SENDWNFNOTIFICATION;
-	}
-
-	host.receive(ctx);
+	/* Non-zero skips the return probe, for every other channel. */
+	return (void *)regs_get_kernel_argument(regs, 0) != host.channel;
 }
+
+static int dxgdrm_host_packet(struct kretprobe_instance *ri,
+			      struct pt_regs *regs)
+{
+	struct vmpacket_descriptor *desc = (void *)regs_return_value(regs);
+	struct dxgkvmb_command_host_to_vm *hdr;
+	struct dxgdrm_host_work *w;
+	u32 len, offset;
+
+	if (!desc)
+		return 0;
+	len = desc->len8 << 3;
+	offset = desc->offset8 << 3;
+	hdr = (void *)desc + offset;
+	if (desc->type != VM_PKT_DATA_INBAND || offset > len ||
+	    len - offset < sizeof(*hdr) ||
+	    hdr->command_type != DXGDRM_DUPLICATEHANDLE_HOST ||
+	    len - offset > DXGDRM_HOST_MAX_PACKET)
+		return 0;
+
+	w = kmalloc(struct_size(w, data, len - offset), GFP_ATOMIC);
+	if (w) {
+		INIT_WORK(&w->work, dxgdrm_host_work);
+		w->len = len - offset;
+		memcpy(w->data, hdr, w->len);
+		queue_work(dxgdrm_wq, &w->work);
+	}
+	hdr->command_type = DXGK_VMBCOMMAND_SENDWNFNOTIFICATION;
+	return 0;
+}
+
+static struct kretprobe dxgdrm_host_first = {
+	.kp.symbol_name = "hv_pkt_iter_first",
+	.entry_handler = dxgdrm_host_entry,
+	.handler = dxgdrm_host_packet,
+};
+
+static struct kretprobe dxgdrm_host_next = {
+	.kp.symbol_name = "__hv_pkt_iter_next",
+	.entry_handler = dxgdrm_host_entry,
+	.handler = dxgdrm_host_packet,
+};
+
+static struct kretprobe *dxgdrm_host_probes[] = {
+	&dxgdrm_host_first,
+	&dxgdrm_host_next,
+};
 
 static void dxgdrm_host_init(void)
 {
@@ -1074,8 +1083,11 @@ static void dxgdrm_host_init(void)
 	}
 
 	host.channel = g->channel.channel;
-	host.receive = host.channel->onchannel_callback;
-	WRITE_ONCE(host.channel->onchannel_callback, dxgdrm_host_receive);
+	if (register_kretprobes(dxgdrm_host_probes,
+				ARRAY_SIZE(dxgdrm_host_probes)) < 0) {
+		pr_info("dxgdrm: cannot probe the VMBus ring, host sharing is off\n");
+		host.channel = NULL;
+	}
 }
 
 /* Before dxgdrm_wq is destroyed, which runs the work items left. */
@@ -1083,10 +1095,8 @@ static void dxgdrm_host_unhook(void)
 {
 	if (!host.channel)
 		return;
-	WRITE_ONCE(host.channel->onchannel_callback, host.receive);
-	/* Waits for a dxgdrm_host_receive() still running. */
-	tasklet_disable(&host.channel->callback_event);
-	tasklet_enable(&host.channel->callback_event);
+	/* Waits for handlers still running. */
+	unregister_kretprobes(dxgdrm_host_probes, ARRAY_SIZE(dxgdrm_host_probes));
 }
 
 /* After the work items are done. */
