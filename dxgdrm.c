@@ -831,6 +831,35 @@ static void dxgdrm_host_put_files(struct file **files, unsigned int n)
 		fput(files[n]);
 }
 
+/* Drops the slots nobody claimed in time, and runs again while any are
+ * left, so that a texture does not wait for the next share to be freed. */
+static void dxgdrm_host_reap(struct work_struct *work)
+{
+	struct file *expired[DXGDRM_HOST_SLOTS];
+	unsigned long next = 0;
+	bool pending = false;
+	unsigned int i, n;
+
+	mutex_lock(&host.lock);
+	n = dxgdrm_host_expire(expired);
+	for (i = 0; i < DXGDRM_HOST_SLOTS; i++) {
+		struct dxgdrm_host_slot *s = &host.slots[i];
+
+		if (s->file && (!pending || time_before(s->expires, next))) {
+			next = s->expires;
+			pending = true;
+		}
+	}
+	mutex_unlock(&host.lock);
+	dxgdrm_host_put_files(expired, n);
+
+	if (pending)
+		schedule_delayed_work(to_delayed_work(work),
+				      max_t(long, next - jiffies, 0) + 1);
+}
+
+static DECLARE_DELAYED_WORK(dxgdrm_host_reaper, dxgdrm_host_reap);
+
 /* Returns the token, or 0 if all slots are taken. Consumes @file. */
 static u64 dxgdrm_host_add(struct file *file)
 {
@@ -862,6 +891,8 @@ static u64 dxgdrm_host_add(struct file *file)
 		fput(file);
 		return 0;
 	}
+	/* A no-op while the reaper is queued for an earlier slot. */
+	schedule_delayed_work(&dxgdrm_host_reaper, DXGDRM_HOST_TTL + 1);
 	return token;
 }
 
@@ -1125,6 +1156,8 @@ static void dxgdrm_host_exit(void)
 {
 	unsigned int i;
 
+	/* Nothing adds slots any more; the reaper may still re-arm itself. */
+	cancel_delayed_work_sync(&dxgdrm_host_reaper);
 	for (i = 0; i < DXGDRM_HOST_SLOTS; i++) {
 		if (host.slots[i].file)
 			fput(host.slots[i].file);
