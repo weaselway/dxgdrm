@@ -4,8 +4,8 @@ A DRM device for the d3d12 Mesa driver under WSL: a render node, and a virtual
 display for a compositor to drive.
 
 WSL exposes the GPU as `/dev/dxg`, a dxgkrnl channel, and never creates a DRM
-node. Mesa is fine with that — the d3d12 gallium driver talks to dxcore
-directly — but much of userspace is not. This module does three things about
+node. Mesa does not need one: the d3d12 gallium driver talks to dxcore
+directly. Much of userspace does, and this module does three things about
 it:
 
 - **A render node to be identified by.** Chromium's Ozone/Wayland backend
@@ -80,14 +80,14 @@ there; `modprobe` loads the DRM core modules first:
 
 ```sh
 sudo mkdir -p /opt/dxgdrm
-curl -fL https://github.com/weaselway/dxgdrm/releases/download/v1.2.0/dxgdrm-$(uname -r).tar.gz |
+curl -fL https://github.com/weaselway/dxgdrm/releases/latest/download/dxgdrm-$(uname -r).tar.gz |
     sudo tar -C /opt/dxgdrm -xz
 sudo modprobe -d /opt/dxgdrm dxgdrm
 ```
 
 ## Building and loading
 
-WSL ships no `/lib/modules/$(uname -r)/build`, so building this module means
+WSL has no `/lib/modules/$(uname -r)/build`, so building this module means
 fetching the matching kernel source first. `docker-env.sh` does the whole
 thing in a container and needs no build tooling on the host:
 
@@ -109,8 +109,8 @@ sudo modprobe ./build/wsl-kernel/drivers/gpu/drm/drm.ko
 sudo modprobe ./build/wsl-kernel/drivers/gpu/drm/drm_kms_helper.ko
 ```
 
-Plus the udev rules, once — `/etc/udev/rules.d` is on the distro's own disk,
-so this survives a reboot and does not need repeating:
+Install the udev rules once. `/etc/udev/rules.d` is on the distro's own disk,
+so they survive a reboot:
 
 ```sh
 sudo install -D -m 0644 99-dxgdrm.rules /etc/udev/rules.d/99-dxgdrm.rules
@@ -122,7 +122,7 @@ cached in `./build` and reused until a WSL kernel update moves `uname -r`.
 
 There is no install step. WSL mounts `/usr/lib/modules/$(uname -r)` itself, as
 an overlay whose upper layer lives in WSL's own mount namespace, so a module
-copied into `.../extra` is gone again at the next `wsl --shutdown` — and
+copied into `.../extra` is gone again at the next `wsl --shutdown`, and
 `modprobe dxgdrm` by name, which searches exactly there, then finds nothing.
 The module is loaded straight out of this directory instead. The `./` matters:
 `modprobe` only treats its argument as a file if it contains a slash.
@@ -162,7 +162,7 @@ modetest -M dxgdrm        # four connectors and CRTCs, each with a primary and a
 
 ## Further reading
 
-[BUILD-NOTES.md](BUILD-NOTES.md) — why this needs its own kernel build, why
-the compiler has to match the one the kernel was built with, what the
-container setup is doing, and whether the module can be prebuilt and shipped
+[BUILD-NOTES.md](BUILD-NOTES.md) explains why this needs its own kernel
+build, why the compiler has to match the one the kernel was built with, what
+the container setup does, and whether the module can be prebuilt and copied
 to other machines.
