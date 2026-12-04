@@ -12,11 +12,11 @@
  *     drm_render_node_handle.cc:36]  Can't get version for device: '/dev/dxg'
  *
  * That was the original requirement: Chromium wants a path it can open,
- * identify and hand to gbm_create_device(). Every buffer still comes from
- * d3d12 through CreateSharedHandle, so this driver allocates nothing. It has
- * since picked up two more jobs: carrying drm_syncobjs (see the driver
- * features below) and turning the eventfd behind a d3d12 fence into a real
- * sync_file (DXGDRM_FENCE_FROM_EVENTFD).
+ * identify and hand to gbm_create_device(). Every GPU buffer still comes from
+ * d3d12 through CreateSharedHandle; the only memory this driver allocates is
+ * dumb buffers (see below). It has since picked up two more jobs: carrying
+ * drm_syncobjs (see the driver features below) and turning the eventfd behind
+ * a d3d12 fence into a real sync_file (DXGDRM_FENCE_FROM_EVENTFD).
  *
  * The device is also a virtual display. It has DXGDRM_MAX_OUTPUTS outputs,
  * each a CRTC with a primary and a cursor plane, so an unmodified compositor
@@ -1967,9 +1967,9 @@ static void dxgdrm_master_drop(struct drm_device *dev, struct drm_file *file)
 /*
  * The presenter's side.
  *
- * Spike shortcut: the presenter's ioctls are allowed on the render node, so
- * anything that can render can also read the screen. The real thing wants a node or a
- * capability of its own.
+ * The presenter's ioctls are allowed on the render node, so anything that can
+ * render can also read the screen, see docs/adr/0014. Closing that needs a
+ * node or a capability of its own.
  */
 
 /* What poll() needs to know about an open file: the outputs it has called
