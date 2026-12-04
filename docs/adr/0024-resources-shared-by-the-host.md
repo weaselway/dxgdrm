@@ -28,6 +28,14 @@ the Windows `dxgkrnl.sys` (build 26200, December 2026).
   up the dxgkrnl symbols it needs. It compiles against dxgkrnl's internal
   headers from the same kernel tree, so the struct layouts match (one build
   per kernel release, see 0006).
+- It calls the dxgkrnl functions, and `kallsyms_lookup_name` itself,
+  through static calls (call sites that the kernel patches into direct
+  jumps), not function pointers. The WSL kernel enables IBT (Indirect
+  Branch Tracking, a CPU check that an indirect call lands on an `ENDBR`
+  instruction). The kernel removes `ENDBR` from functions whose address
+  nothing takes, and the kprobe gives `kallsyms_lookup_name`'s address
+  behind it. Version 1.5.0 called them through pointers and crashed at load
+  on CPUs with IBT.
 - It puts return probes (kretprobes) on `hv_pkt_iter_first` and
   `__hv_pkt_iter_next`, the VMBus functions that hand dxgkrnl each packet
   of the global channel as a private copy. The probes ignore other

@@ -57,6 +57,7 @@
 #include <linux/fdtable.h>
 #include <linux/file.h>
 #include <linux/irq_work.h>
+#include <linux/kallsyms.h>
 #include <linux/kprobes.h>
 #include <linux/magic.h>
 #include <linux/module.h>
@@ -64,6 +65,7 @@
 #include <linux/poll.h>
 #include <linux/random.h>
 #include <linux/slab.h>
+#include <linux/static_call.h>
 #include <linux/sync_file.h>
 #include <linux/timer.h>
 #include <linux/workqueue.h>
@@ -729,16 +731,38 @@ struct dxgdrm_host_slot {
 	unsigned long expires;
 };
 
+/*
+ * The functions found through kallsyms are called through static calls, not
+ * function pointers. With kernel IBT an indirect call must land on an ENDBR
+ * instruction. objtool removes it from functions whose address the kernel
+ * never takes, and the kprobe gives kallsyms_lookup_name's address past it.
+ * A static call patches in a direct jump, which IBT does not check.
+ */
+DEFINE_STATIC_CALL_NULL(dxgdrm_lookup, kallsyms_lookup_name);
+DEFINE_STATIC_CALL_NULL(dxgdrm_sr_create, dxgsharedresource_create);
+DEFINE_STATIC_CALL_NULL(dxgdrm_sr_destroy, dxgsharedresource_destroy);
+DEFINE_STATIC_CALL_NULL(dxgdrm_send_sync_msg, dxgvmb_send_sync_msg);
+DEFINE_STATIC_CALL_NULL(dxgdrm_channel_lock, dxgglobal_acquire_channel_lock);
+DEFINE_STATIC_CALL_NULL(dxgdrm_channel_unlock, dxgglobal_release_channel_lock);
+DEFINE_STATIC_CALL_NULL(dxgdrm_adapters_lock, dxgglobal_acquire_adapter_list_lock);
+DEFINE_STATIC_CALL_NULL(dxgdrm_adapters_unlock, dxgglobal_release_adapter_list_lock);
+
+/* Points a static call at a kallsyms symbol; zero if there is none. */
+#define dxgdrm_host_bind(call, sym) ({				\
+	unsigned long __a = static_call(dxgdrm_lookup)(sym);		\
+	if (__a)							\
+		static_call_update(call, (void *)__a);			\
+	__a; })
+
+/* kref_put() calls the release function indirectly, so it gets ours. */
+static void dxgdrm_host_sr_release(struct kref *kref)
+{
+	static_call(dxgdrm_sr_destroy)(kref);
+}
+
 static struct {
 	struct dxgdriver *drv;
 	const struct file_operations *resource_fops;
-	struct dxgsharedresource *(*sharedresource_create)(struct dxgadapter *);
-	void (*sharedresource_destroy)(struct kref *);
-	int (*send_sync_msg)(struct dxgvmbuschannel *, void *, u32, void *, u32);
-	int (*acquire_channel_lock)(void);
-	void (*release_channel_lock)(void);
-	void (*acquire_adapter_list_lock)(enum dxglockstate);
-	void (*release_adapter_list_lock)(enum dxglockstate);
 
 	struct vmbus_channel *channel;
 
@@ -773,12 +797,12 @@ static void dxgdrm_host_complete(u64 transaction_id, s32 status, u64 token)
 	cmd->data_size = sizeof(cmd->token);
 	cmd->token = token;
 
-	ret = host.acquire_channel_lock();
+	ret = static_call(dxgdrm_channel_lock)();
 	if (ret < 0)
 		return;
-	ret = host.send_sync_msg(&g->channel, buf, size, &result,
-				 sizeof(result));
-	host.release_channel_lock();
+	ret = static_call(dxgdrm_send_sync_msg)(&g->channel, buf, size,
+						&result, sizeof(result));
+	static_call(dxgdrm_channel_unlock)();
 	if (ret < 0 || result.v)
 		pr_warn("dxgdrm: host share reply failed: %d, 0x%x\n", ret,
 			result.v);
@@ -938,13 +962,13 @@ static void dxgdrm_host_work(struct work_struct *work)
 	if (w->len < sizeof(*pkt))
 		goto out;
 
-	host.acquire_adapter_list_lock(DXGLOCK_SHARED);
+	static_call(dxgdrm_adapters_lock)(DXGLOCK_SHARED);
 	list_for_each_entry(adapter, &g->adapter_list_head, adapter_list_entry) {
 		if (adapter->host_adapter_luid.a != pkt->host_adapter_luid.a ||
 		    adapter->host_adapter_luid.b != pkt->host_adapter_luid.b)
 			continue;
 
-		sr = host.sharedresource_create(adapter);
+		sr = static_call(dxgdrm_sr_create)(adapter);
 		if (!sr) {
 			status = STATUS_NO_MEMORY;
 			break;
@@ -952,7 +976,7 @@ static void dxgdrm_host_work(struct work_struct *work)
 		status = dxgdrm_host_fill(sr, pkt, w->len);
 		break;
 	}
-	host.release_adapter_list_lock(DXGLOCK_SHARED);
+	static_call(dxgdrm_adapters_unlock)(DXGLOCK_SHARED);
 
 	if (!sr) {
 		pr_warn("dxgdrm: host shared a resource of an unknown adapter %x:%x\n",
@@ -975,7 +999,7 @@ static void dxgdrm_host_work(struct work_struct *work)
 		status = STATUS_NO_MEMORY;
 out:
 	if (sr)
-		kref_put(&sr->sresource_kref, host.sharedresource_destroy);
+		kref_put(&sr->sresource_kref, dxgdrm_host_sr_release);
 	if (w->len >= sizeof(*pkt))
 		dxgdrm_host_complete(pkt->transaction_id, status, token);
 	kfree(w);
@@ -1046,30 +1070,27 @@ static struct kretprobe *dxgdrm_host_probes[] = {
 static void dxgdrm_host_init(void)
 {
 	struct kprobe kp = { .symbol_name = "kallsyms_lookup_name" };
-	unsigned long (*lookup)(const char *name);
 	struct dxgglobal *g;
 
 	if (register_kprobe(&kp) < 0) {
 		pr_info("dxgdrm: no kprobes, host sharing is off\n");
 		return;
 	}
-	lookup = (void *)kp.addr;
+	static_call_update(dxgdrm_lookup, (void *)kp.addr);
 	unregister_kprobe(&kp);
 
-	host.drv = (void *)lookup("dxgdrv");
-	host.resource_fops = (void *)lookup("dxg_resource_fops");
-	host.sharedresource_create = (void *)lookup("dxgsharedresource_create");
-	host.sharedresource_destroy = (void *)lookup("dxgsharedresource_destroy");
-	host.send_sync_msg = (void *)lookup("dxgvmb_send_sync_msg");
-	host.acquire_channel_lock = (void *)lookup("dxgglobal_acquire_channel_lock");
-	host.release_channel_lock = (void *)lookup("dxgglobal_release_channel_lock");
-	host.acquire_adapter_list_lock = (void *)lookup("dxgglobal_acquire_adapter_list_lock");
-	host.release_adapter_list_lock = (void *)lookup("dxgglobal_release_adapter_list_lock");
+	host.drv = (void *)static_call(dxgdrm_lookup)("dxgdrv");
+	host.resource_fops = (void *)static_call(dxgdrm_lookup)("dxg_resource_fops");
 
-	if (!host.drv || !host.resource_fops || !host.sharedresource_create ||
-	    !host.sharedresource_destroy || !host.send_sync_msg ||
-	    !host.acquire_channel_lock || !host.release_channel_lock ||
-	    !host.acquire_adapter_list_lock || !host.release_adapter_list_lock) {
+	/* The calls stay unused unless all are bound and the probes are in. */
+	if (!host.drv || !host.resource_fops ||
+	    !dxgdrm_host_bind(dxgdrm_sr_create, "dxgsharedresource_create") ||
+	    !dxgdrm_host_bind(dxgdrm_sr_destroy, "dxgsharedresource_destroy") ||
+	    !dxgdrm_host_bind(dxgdrm_send_sync_msg, "dxgvmb_send_sync_msg") ||
+	    !dxgdrm_host_bind(dxgdrm_channel_lock, "dxgglobal_acquire_channel_lock") ||
+	    !dxgdrm_host_bind(dxgdrm_channel_unlock, "dxgglobal_release_channel_lock") ||
+	    !dxgdrm_host_bind(dxgdrm_adapters_lock, "dxgglobal_acquire_adapter_list_lock") ||
+	    !dxgdrm_host_bind(dxgdrm_adapters_unlock, "dxgglobal_release_adapter_list_lock")) {
 		pr_info("dxgdrm: dxgkrnl symbols missing, host sharing is off\n");
 		return;
 	}
