@@ -19,11 +19,11 @@
  * sync_file (DXGDRM_FENCE_FROM_EVENTFD).
  *
  * The device is also a virtual display. It has DXGDRM_MAX_OUTPUTS outputs,
- * each a CRTC with a primary and a cursor plane, so an unmodified compositor (mutter's or KWin's
- * native backend) can scan out to it like to any other KMS device. There is no
- * hardware behind the planes: each commit is handed to a userspace presenter
- * (DXGDRM_GET_FRAME), which reads the frame back and gets it to Windows. See
- * "Virtual display" below.
+ * each a CRTC with a primary and a cursor plane, so an unmodified compositor
+ * (mutter's or KWin's native backend) can scan out to it like to any other KMS
+ * device. There is no hardware behind the planes: each commit is handed to a
+ * userspace presenter (DXGDRM_GET_FRAME), which reads the frame back and gets
+ * it to Windows. See "Virtual display" below.
  *
  * That needs two kinds of GEM object, neither of which the kernel ever looks
  * into:
@@ -54,7 +54,6 @@
 #include <linux/dma-fence.h>
 #include <linux/eventfd.h>
 #include <linux/anon_inodes.h>
-#include <linux/fdtable.h>
 #include <linux/file.h>
 #include <linux/irq_work.h>
 #include <linux/kallsyms.h>
@@ -80,7 +79,6 @@
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_damage_helper.h>
 #include <drm/drm_drv.h>
-#include <drm/drm_edid.h>
 #include <drm/drm_file.h>
 #include <drm/drm_fourcc.h>
 #include <drm/drm_framebuffer.h>
@@ -233,7 +231,8 @@ static void dxgdrm_fence_release(struct dma_fence *fence)
 {
 	struct dxgdrm_fence *f = container_of(fence, struct dxgdrm_fence, base);
 
-	/* remove_wait_queue(), the *_sync() calls and fput() can all sleep, and a fence may be put from atomic context. */
+	/* remove_wait_queue(), the *_sync() calls and fput() can all sleep,
+	 * and a fence may be put from atomic context. */
 	INIT_WORK(&f->release_work, dxgdrm_fence_release_work);
 	queue_work(dxgdrm_wq, &f->release_work);
 }
@@ -1262,6 +1261,7 @@ static unsigned int dxgdrm_default_refresh_mhz(void)
 {
 	return clamp(refresh, 1U, DXGDRM_MAX_REFRESH_MHZ / 1000) * 1000;
 }
+
 #define DXGDRM_CURSOR_SIZE	256
 
 static const u32 dxgdrm_primary_formats[] = {
@@ -1979,6 +1979,7 @@ struct dxgdrm_file {
 	unsigned long presenting;	/* bit i: output i */
 	u64 seen_seq[DXGDRM_MAX_OUTPUTS];
 };
+static_assert(DXGDRM_MAX_OUTPUTS <= BITS_PER_LONG);
 
 static int dxgdrm_open(struct drm_device *dev, struct drm_file *file)
 {
