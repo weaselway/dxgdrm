@@ -2,8 +2,8 @@
 
 Each file records one decision: the context, the decision and its
 consequences, including known risks. They were written after the fact, from
-the header comments in `dxgdrm.c` and `dxgdrm_drm.h`, BUILD-NOTES.md and the
-commit messages.
+the header comments in `dxgdrm.c` (since split into `dxgdrm_*.c`) and
+`dxgdrm_drm.h`, BUILD-NOTES.md and the commit messages.
 
 New decisions get the next number. A changed decision gets a new record, and
 the old one gets the status "Superseded by NNNN". Records of the distribution

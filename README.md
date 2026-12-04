@@ -62,7 +62,7 @@ presenter sets one, 1920x1080 at 60 Hz; `refresh` is also the default rate of
 the others), `flip_timeout_ms` (complete a page flip after this long if the
 presenter has not acknowledged it, 100), and `fence_timeout_ms` (10 s).
 
-The header comment in [dxgdrm.c](dxgdrm.c) has the full rationale, including
+The header comment in [dxgdrm_drv.c](dxgdrm_drv.c) has the full rationale, including
 why the driver is named `dxgdrm` rather than something Mesa or Chromium would
 try to treat specially.
 

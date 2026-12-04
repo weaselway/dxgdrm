@@ -21,10 +21,12 @@ KBUILD_ARGS += CC=$(KGCC)
 endif
 
 obj-m += dxgdrm.o
+dxgdrm-y := dxgdrm_drv.o dxgdrm_fence.o dxgdrm_gem.o dxgdrm_host.o \
+	    dxgdrm_kms.o dxgdrm_presenter.o
 
-# dxgdrm.c uses dxgkrnl's internal structs to take resources the host shares
-# with the VM, see "Host resources" there.
-ccflags-y += -I$(srctree)/drivers/hv/dxgkrnl
+# dxgdrm_host.c uses dxgkrnl's internal structs to take resources the host
+# shares with the VM.
+CFLAGS_dxgdrm_host.o += -I$(srctree)/drivers/hv/dxgkrnl
 
 all:
 	$(MAKE) -C $(KDIR) M=$(CURDIR) $(KBUILD_ARGS) modules
