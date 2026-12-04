@@ -36,6 +36,7 @@ and of weaselwayd are in weaselway's `docs/adr`, and are referred to as
 | [0022](0022-kernel-trees-from-wsl-kernel.md) | Kernel trees come from wsl-kernel, with a pinned nixpkgs | Accepted |
 | [0023](0023-fixed-set-of-outputs.md) | A fixed set of outputs, connected by the presenter | Accepted |
 | [0024](0024-resources-shared-by-the-host.md) | The module takes resources the host shares with the VM | Accepted |
+| [0025](0025-ready-commits-run-in-the-caller.md) | Nonblocking commits that are ready run in the caller's thread | Accepted |
 
 ## Known risks
 

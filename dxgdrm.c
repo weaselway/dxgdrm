@@ -1679,10 +1679,87 @@ static const struct drm_connector_funcs dxgdrm_connector_funcs = {
 	.atomic_destroy_state	= drm_atomic_helper_connector_destroy_state,
 };
 
+static bool dxgdrm_commit_done(struct drm_crtc_commit *commit)
+{
+	return !commit || (completion_done(&commit->hw_done) &&
+			   completion_done(&commit->flip_done));
+}
+
+/* Whether the commit tail of @state would run through without waiting: no
+ * modeset, every plane's fence signalled, and every commit before it on the
+ * same objects done (what drm_atomic_helper_wait_for_dependencies() waits
+ * for). */
+static bool dxgdrm_commit_ready(struct drm_atomic_state *state)
+{
+	struct drm_crtc *crtc;
+	struct drm_crtc_state *old_crtc_state, *new_crtc_state;
+	struct drm_plane *plane;
+	struct drm_plane_state *old_plane_state, *new_plane_state;
+	struct drm_connector *conn;
+	struct drm_connector_state *old_conn_state;
+	int i;
+
+	for_each_oldnew_crtc_in_state(state, crtc, old_crtc_state,
+				      new_crtc_state, i)
+		if (drm_atomic_crtc_needs_modeset(new_crtc_state) ||
+		    !dxgdrm_commit_done(old_crtc_state->commit))
+			return false;
+	for_each_oldnew_plane_in_state(state, plane, old_plane_state,
+				       new_plane_state, i)
+		if ((new_plane_state->fence &&
+		     !dma_fence_is_signaled(new_plane_state->fence)) ||
+		    !dxgdrm_commit_done(old_plane_state->commit))
+			return false;
+	for_each_old_connector_in_state(state, conn, old_conn_state, i)
+		if (!dxgdrm_commit_done(old_conn_state->commit))
+			return false;
+	return true;
+}
+
+/*
+ * The helper runs the tail of a nonblocking commit in a kworker on
+ * system_unbound_wq. That worker is an ordinary SCHED_OTHER thread, and on a
+ * busy VM it starts late: KWin commits about 1.4 ms before the vblank from a
+ * SCHED_RR thread, and the worker's atomic_flush, which arms the flip event,
+ * then lands after the vblank, and the frame slips by one.
+ *
+ * So a nonblocking commit that has nothing to wait for runs its tail here, in
+ * the committing thread, as a blocking one would. If a worker took the work
+ * first, or there is something to wait for, the worker runs it as before.
+ * The helper has already done the checks that return -EBUSY.
+ *
+ * This tail leaves out drm_atomic_helper_wait_for_vblanks(), which would
+ * block the caller until the next vblank. It is there so that the old
+ * framebuffers stay pinned while they are scanned out; this driver has no
+ * cleanup_fb, and the planes hold their own references to what the presenter
+ * reads.
+ */
+static int dxgdrm_atomic_commit(struct drm_device *dev,
+				struct drm_atomic_state *state, bool nonblock)
+{
+	int ret = drm_atomic_helper_commit(dev, state, nonblock);
+
+	if (ret || !nonblock || state->async_update ||
+	    !dxgdrm_commit_ready(state) || !cancel_work(&state->commit_work))
+		return ret;
+
+	/* drm_atomic_helper_commit_tail() up to the vblank wait. */
+	drm_atomic_helper_commit_modeset_disables(dev, state);
+	drm_atomic_helper_commit_planes(dev, state, 0);
+	drm_atomic_helper_commit_modeset_enables(dev, state);
+	drm_atomic_helper_fake_vblank(state);
+	drm_atomic_helper_commit_hw_done(state);
+	drm_atomic_helper_cleanup_planes(dev, state);
+	drm_atomic_helper_commit_cleanup_done(state);
+	/* The reference the helper took for the work. */
+	drm_atomic_state_put(state);
+	return 0;
+}
+
 static const struct drm_mode_config_funcs dxgdrm_mode_config_funcs = {
 	.fb_create	= drm_gem_fb_create,
 	.atomic_check	= drm_atomic_helper_check,
-	.atomic_commit	= drm_atomic_helper_commit,
+	.atomic_commit	= dxgdrm_atomic_commit,
 };
 
 /* Output @out->index: its planes can only go on its own CRTC, and its encoder
