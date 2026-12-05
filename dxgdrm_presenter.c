@@ -139,8 +139,8 @@ int dxgdrm_get_frame_ioctl(struct drm_device *dev, void *data,
 			fd_install(fd, get_file(gem->shared));
 			args->fd = fd;
 			args->flags |= DXGDRM_FRAME_SHARED;
-			dxgdrm_shared_luid(gem->shared, &args->luid_low,
-					   &args->luid_high);
+			args->luid_low = gem->luid_low;
+			args->luid_high = gem->luid_high;
 		} else {
 			args->flags |= DXGDRM_FRAME_DUMB;
 		}

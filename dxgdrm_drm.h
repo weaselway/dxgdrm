@@ -208,7 +208,8 @@ struct drm_dxgdrm_get_frame {
 
 	/**
 	 * @luid_low: the LUID of the Windows adapter the primary plane's
-	 * shared handle lives on, if DXGDRM_FRAME_SHARED; otherwise 0. This is
+	 * shared handle lives on, if DXGDRM_FRAME_SHARED and the adapter is
+	 * known (it may be gone, or dxgdrm unable to look); otherwise 0. This is
 	 * the host's own adapter LUID, the one DXGI reports on Windows, not the
 	 * one the VM sees. Since driver version 1.3.
 	 */

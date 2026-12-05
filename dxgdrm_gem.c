@@ -186,6 +186,7 @@ int dxgdrm_prime_fd_to_handle(struct drm_device *dev,
 		return -ENOMEM;
 	}
 	gem->shared = shared;
+	dxgdrm_shared_luid(shared, &gem->luid_low, &gem->luid_high);
 
 	ret = drm_gem_handle_create(file_priv, &gem->base, handle);
 	drm_gem_object_put(&gem->base);

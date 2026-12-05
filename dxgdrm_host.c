@@ -141,6 +141,9 @@ static void dxgdrm_host_sr_release(struct kref *kref)
 static struct {
 	struct dxgdriver *drv;
 	const struct file_operations *resource_fops;
+	/* Every static call is bound and dxgglobal exists, enough for
+	 * dxgdrm_shared_luid(). */
+	bool luids;
 
 	struct vmbus_channel *channel;
 
@@ -504,9 +507,11 @@ void dxgdrm_host_init(void)
 		return;
 	}
 
+	g = host.drv->dxgglobal;
+	host.luids = g;
+
 	/* shortcut: the channel is set up long before udev loads us; if it
 	 * is not, sharing stays off until the module is reloaded. */
-	g = host.drv->dxgglobal;
 	if (!g || !g->global_channel_initialized || !g->channel.channel) {
 		pr_info("dxgdrm: dxgkrnl channel not ready, host sharing is off\n");
 		return;
@@ -583,16 +588,31 @@ int dxgdrm_claim_host_resource_ioctl(struct drm_device *dev,
 	return 0;
 }
 
-/* The host adapter of a shared handle, or 0 for an unknown file. */
+/*
+ * The host adapter of a shared handle, or 0 if it is not known. A shared
+ * resource points at its adapter without holding a reference, and dxgkrnl
+ * frees an adapter whose GPU went away once nobody has it open. So the
+ * adapter is only read while it is on dxgkrnl's list, under the list lock.
+ */
 void dxgdrm_shared_luid(struct file *shared, u32 *low, s32 *high)
 {
 	struct dxgsharedresource *sr;
+	struct dxgadapter *adapter;
 
 	*low = 0;
 	*high = 0;
-	if (!host.resource_fops || shared->f_op != host.resource_fops)
+	if (!host.luids || shared->f_op != host.resource_fops)
 		return;
 	sr = shared->private_data;
-	*low = sr->adapter->host_adapter_luid.a;
-	*high = sr->adapter->host_adapter_luid.b;
+
+	static_call(dxgdrm_adapters_lock)(DXGLOCK_SHARED);
+	list_for_each_entry(adapter, &host.drv->dxgglobal->adapter_list_head,
+			    adapter_list_entry) {
+		if (adapter == sr->adapter) {
+			*low = adapter->host_adapter_luid.a;
+			*high = adapter->host_adapter_luid.b;
+			break;
+		}
+	}
+	static_call(dxgdrm_adapters_unlock)(DXGLOCK_SHARED);
 }

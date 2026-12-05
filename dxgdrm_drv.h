@@ -104,6 +104,9 @@ struct dxgdrm_gem {
 	void *vaddr;
 	/* For the presenter's import cache. */
 	u64 id;
+	/* The host adapter of @shared, from dxgdrm_shared_luid() at import. */
+	u32 luid_low;
+	s32 luid_high;
 };
 
 #define to_dxgdrm_gem(obj) container_of(obj, struct dxgdrm_gem, base)
