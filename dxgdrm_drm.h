@@ -301,7 +301,7 @@ struct drm_dxgdrm_set_mode {
  *
  * Moves the vblank by @shift_ns, later if positive. A presenter uses it to
  * line the compositor's frames up with the client's monitor. The vblank moves
- * by at most a quarter of a frame per vblank until the whole shift is applied;
+ * by at most a 32nd of a frame per vblank until the whole shift is applied;
  * a later call replaces what is not applied yet.
  */
 struct drm_dxgdrm_shift_vblank {
@@ -309,8 +309,15 @@ struct drm_dxgdrm_shift_vblank {
 	__s64 shift_ns;
 	/** @output: in, 0 to DXGDRM_MAX_OUTPUTS - 1. */
 	__u32 output;
-	__u32 pad;
+	/**
+	 * @period_ns: in, the time from one vblank to the next from now on,
+	 * to run at the client's monitor's real rate rather than the mode's;
+	 * within 1% of the mode's period. 0 for the mode's period. Since
+	 * driver version 1.4; before, this was padding that had to be 0.
+	 */
+	__u32 period_ns;
 };
+#define DXGDRM_SHIFT_VBLANK_PERIOD 1
 
 #define DRM_DXGDRM_FENCE_FROM_EVENTFD	0x00
 #define DRM_DXGDRM_GET_FRAME		0x01

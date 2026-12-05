@@ -36,7 +36,7 @@ handful of ioctls on the render node, described in
 | `DXGDRM_ACK_FRAME` | Says the presenter has taken a frame. The compositor's page flip completes only then, which holds it to the pace frames can be read back at. |
 | `DXGDRM_READ_PIXELS` | Copies a dumb buffer's pixels out. |
 | `DXGDRM_SET_MODE` | Connects or disconnects an output and sets the one mode its connector offers, its suggested position and physical size; a hotplug event tells the compositor. |
-| `DXGDRM_SHIFT_VBLANK` | Moves the virtual vblank in time, to line the frames up with the client's monitor. |
+| `DXGDRM_SHIFT_VBLANK` | Moves the virtual vblank in time, to line the frames up with the client's monitor, and since 1.4 sets the client monitor's measured refresh period. |
 | `DXGDRM_FENCE_FROM_EVENTFD` | The fence conversion above. |
 | `DXGDRM_DMABUF_TO_SHARED` | Gives the shared handle inside a dma-buf exported from a wrapped one, for an importer's `OpenSharedHandle`. |
 | `DXGDRM_CLAIM_HOST_RESOURCE` | Trades the token a Windows process got from `D3DKMTDuplicateHandle` for a shared handle fd ([0024](docs/adr/0024-resources-shared-by-the-host.md)). |

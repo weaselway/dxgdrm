@@ -152,7 +152,7 @@ static const struct drm_driver dxgdrm_driver = {
 	/* 1.1: DXGDRM_DMABUF_TO_SHARED
 	 * 1.2: DXGDRM_MAX_OUTPUTS outputs; the presenter ioctls take one
 	 * 1.3: DXGDRM_CLAIM_HOST_RESOURCE, the adapter LUID in GET_FRAME */
-	.minor			= 3,
+	.minor			= 4,
 	.patchlevel		= 0,
 };
 

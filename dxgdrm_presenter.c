@@ -327,11 +327,17 @@ int dxgdrm_shift_vblank_ioctl(struct drm_device *dev, void *data,
 {
 	struct drm_dxgdrm_shift_vblank *args = data;
 	struct dxgdrm_output *out = dxgdrm_output(dev, args->output);
+	u64 mode_ns;
 
-	if (!out || args->pad ||
-	    args->shift_ns < -NSEC_PER_SEC || args->shift_ns > NSEC_PER_SEC)
+	if (!out || args->shift_ns < -NSEC_PER_SEC || args->shift_ns > NSEC_PER_SEC)
 		return -EINVAL;
+	if (args->period_ns) {
+		mode_ns = div_u64(1000000000000ull, READ_ONCE(out->mode_refresh_mhz));
+		if (abs_diff((u64)args->period_ns, mode_ns) > mode_ns / 100)
+			return -EINVAL;
+	}
 
+	WRITE_ONCE(out->vblank_period_ns, args->period_ns);
 	atomic64_set(&out->vblank_shift_ns, args->shift_ns);
 	return 0;
 }

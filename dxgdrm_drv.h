@@ -71,6 +71,7 @@ struct dxgdrm_output {
 
 	/* See dxgdrm_crtc_handle_vblank_timeout(). */
 	atomic64_t vblank_shift_ns;
+	u32 vblank_period_ns;
 	ktime_t vblank_anchor;
 };
 

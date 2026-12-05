@@ -345,8 +345,13 @@ static void dxgdrm_crtc_atomic_flush(struct drm_crtc *crtc,
  * The presenter moves the vblank with DXGDRM_SHIFT_VBLANK, to line the frames
  * up with the client's monitor. The vblank timer has already been forwarded to
  * the next vblank when this runs, so moving that expiry moves the next vblank,
- * and its timestamp (expiry minus interval) moves with it. At most a quarter
- * of a frame per vblank, so the vblank core still counts one vblank per tick.
+ * and its timestamp (expiry minus interval) moves with it. At most a 32nd of
+ * a frame per vblank: the vblank core still counts one vblank per tick, and
+ * no period gets short enough for the compositor to miss it.
+ *
+ * A period from the presenter (the client's monitor's measured one) moves
+ * every vblank by its difference to the mode's, so the two do not drift
+ * apart. Checked against the mode again, which may have changed since.
  *
  * @vblank_anchor remembers the next vblank, so that the vblank keeps its phase
  * when it is turned off and on again, see dxgdrm_crtc_enable_vblank().
@@ -356,9 +361,10 @@ static bool dxgdrm_crtc_handle_vblank_timeout(struct drm_crtc *crtc)
 	struct dxgdrm_output *out = crtc_to_output(crtc);
 	struct drm_vblank_crtc *vblank = drm_crtc_vblank_crtc(crtc);
 	struct hrtimer *timer = &vblank->vblank_timer.timer;
-	s64 max = vblank->framedur_ns / 4;
+	s64 max = vblank->framedur_ns / 32;
 	s64 pending = atomic64_read(&out->vblank_shift_ns);
-	s64 shift;
+	s64 period = READ_ONCE(out->vblank_period_ns);
+	s64 shift, rate = 0;
 
 	if (!drm_crtc_handle_vblank(crtc))
 		return false;
@@ -367,6 +373,12 @@ static bool dxgdrm_crtc_handle_vblank_timeout(struct drm_crtc *crtc)
 		shift = clamp(pending, -max, max);
 	} while (!atomic64_try_cmpxchg(&out->vblank_shift_ns, &pending,
 				       pending - shift));
+	if (period) {
+		rate = period - vblank->framedur_ns;
+		if (abs(rate) > vblank->framedur_ns / 100)
+			rate = 0;
+	}
+	shift += rate;
 
 	/* Not hrtimer_add_expires_ns(): it takes the shift as u64. */
 	if (shift)
