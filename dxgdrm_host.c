@@ -241,10 +241,16 @@ static void dxgdrm_host_reap(struct work_struct *work)
 
 static DECLARE_DELAYED_WORK(dxgdrm_host_reaper, dxgdrm_host_reap);
 
-/* Returns the token, or 0 if all slots are taken. Consumes @file. */
+/*
+ * Returns the token. Consumes @file. If every slot is taken, the share that
+ * expires first makes room: it was completed, so closing it is right, and
+ * failing the new one would leave the host's handle in doubt (whether the
+ * host frees it on an error reply is not known).
+ */
 static u64 dxgdrm_host_add(struct file *file)
 {
-	struct file *expired[DXGDRM_HOST_SLOTS];
+	struct file *expired[DXGDRM_HOST_SLOTS + 1];
+	struct dxgdrm_host_slot *slot = NULL;
 	unsigned int i, n;
 	u64 token;
 
@@ -258,20 +264,22 @@ static u64 dxgdrm_host_add(struct file *file)
 		struct dxgdrm_host_slot *s = &host.slots[i];
 
 		if (!s->file) {
-			s->token = token;
-			s->file = file;
-			s->expires = jiffies + DXGDRM_HOST_TTL;
-			file = NULL;
+			slot = s;
 			break;
 		}
+		if (!slot || time_before(s->expires, slot->expires))
+			slot = s;
 	}
+	if (slot->file) {
+		pr_warn_ratelimited("dxgdrm: all host share slots taken, dropping the oldest\n");
+		expired[n++] = slot->file;
+	}
+	slot->token = token;
+	slot->file = file;
+	slot->expires = jiffies + DXGDRM_HOST_TTL;
 	mutex_unlock(&host.lock);
 
 	dxgdrm_host_put_files(expired, n);
-	if (file) {
-		fput(file);
-		return 0;
-	}
 	/* A no-op while the reaper is queued for an earlier slot. */
 	schedule_delayed_work(&dxgdrm_host_reaper, DXGDRM_HOST_TTL + 1);
 	return token;
@@ -407,8 +415,6 @@ static void dxgdrm_host_work(struct work_struct *work)
 	sr = NULL;
 
 	token = dxgdrm_host_add(file);
-	if (!token)
-		status = STATUS_NO_MEMORY;
 out:
 	if (sr)
 		kref_put(&sr->sresource_kref, dxgdrm_host_sr_release);

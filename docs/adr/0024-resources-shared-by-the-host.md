@@ -49,7 +49,8 @@ the Windows `dxgkrnl.sys` (build 26200, December 2026).
   open-by-NT-handle path would, and wraps it in a `dxgresource` file with
   dxgkrnl's file operations. It replies with a random, non-zero 64-bit token.
 - `DXGDRM_CLAIM_HOST_RESOURCE` trades a token for an fd of that file, once.
-  Tokens expire 10 s after the share, and at most 32 can be pending. A
+  Tokens expire 10 s after the share, and at most 32 can be pending; a
+  33rd share drops the oldest pending one instead of failing. A
   delayed work item frees the expired ones, so an unclaimed texture does
   not stay in memory until the next share.
 - `DXGDRM_GET_FRAME` also returns the host adapter LUID of the primary

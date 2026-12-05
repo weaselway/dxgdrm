@@ -69,7 +69,8 @@ struct drm_dxgdrm_dmabuf_to_shared {
  * passes it to a Linux process by its own means. That process trades the
  * token for a shared handle fd here, which it opens like any other
  * (OpenSharedHandle, or an EGL dma-buf import with the d3d12 Mesa driver).
- * Each token works once and expires 10 s after the share. Fails with
+ * Each token works once and expires 10 s after the share, or earlier if
+ * 32 newer shares are pending. Fails with
  * -ENOENT for an unknown or expired token, and with -ENODEV if the module
  * could not hook into dxgkrnl (see the kernel log). Since driver version
  * 1.3.
