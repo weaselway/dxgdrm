@@ -29,6 +29,12 @@ a shared handle, because it is not a dma-buf.
 
 - dzn exports its WSI images this way. WSI's implicit sync then works, and
   mutter waits for the fences before it uses the buffer.
+- The d3d12 Gallium driver exports every buffer this way, which covers GL,
+  GBM and VA-API. A GL client on a compositor without linux-drm-syncobj-v1,
+  such as Chromium on niri, can then put its fence into the dma-buf with
+  `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`, and the compositor waits for it. On a
+  plain shared handle that ioctl fails, the fence is lost, and the
+  compositor sometimes samples a frame that the GPU has not finished.
 - Every importer of these dma-bufs has to call the ioctl first: the weaselway
   Mesa does that in `d3d12_resource_from_handle`. A Mesa without it cannot
   import them, so the module and Mesa have to be updated together.
