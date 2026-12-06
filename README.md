@@ -166,3 +166,10 @@ modetest -M dxgdrm        # four connectors and CRTCs, each with a primary and a
 build, why the compiler has to match the one the kernel was built with, what
 the container setup does, and whether the module can be prebuilt and copied
 to other machines.
+
+## License
+
+dxgdrm is licensed under the GNU General Public License, version 2 (see
+[LICENSE](LICENSE)). The interface header `dxgdrm_drm.h` is GPL-2.0 with the
+Linux syscall note, so user-space programs such as weaselwayd can include it
+without becoming GPL themselves.
