@@ -14,20 +14,26 @@ KWin also puts the primary plane into every atomic commit, including those
 that only move the cursor. Each of those looked like a full-screen update
 (`352efde`).
 
+smithay, the compositor library under niri, does the same, but it also sends
+the `FB_DAMAGE_CLIPS` blob (the list of changed rectangles) of the last frame
+it drew. Each cursor move then looked like a new frame with that frame's
+damage, up to one frame per refresh.
+
 ## Decision
 
 - The cursor plane gets `HOTSPOT_X`/`HOTSPOT_Y` properties created by the
   driver, without the feature bit (`c4c5d5d`). mutter and KWin set them
   whenever they exist.
-- The same primary framebuffer committed again without `FB_DAMAGE_CLIPS` is
-  not a new frame. On the cursor plane, only a new framebuffer or explicit
+- The same primary framebuffer committed again without `FB_DAMAGE_CLIPS`, or
+  with the same blob as the commit before, is not a new frame. On the cursor plane, only a new framebuffer or explicit
   damage is a new image (`9ea59b4`).
 
 ## Consequences
 
 - The cursor plane stays visible to every compositor, and the cursor is not
   drawn into the frame.
-- Cursor moves cost no readback.
+- Cursor moves cost no readback, also under niri.
 - A client that draws into the framebuffer on screen and commits it again is
-  only seen if it sets `FB_DAMAGE_CLIPS`. `DRM_IOCTL_MODE_DIRTYFB`, the proper
-  signal, is not implemented. Neither mutter nor KWin uses it.
+  only seen if it sets `FB_DAMAGE_CLIPS` in a new blob.
+  `DRM_IOCTL_MODE_DIRTYFB`, the proper signal, is not implemented. Neither
+  mutter nor KWin uses it.

@@ -54,7 +54,7 @@ Found while writing these records, details in the linked files:
   ([0003](0003-build-with-the-kernels-toolchain.md)).
 - A GPU job that takes longer than `fence_timeout_ms` signals its fence as
   failed ([0007](0007-fences-from-eventfds.md)).
-- A client that draws in place without `FB_DAMAGE_CLIPS` is not seen
+- A client that draws in place without a new `FB_DAMAGE_CLIPS` blob is not seen
   ([0015](0015-cursor-plane-behaviour.md)).
 - The container build and CI were untested for kernels without DRM core when
   that support was added ([0017](0017-drm-core-as-modules.md)).

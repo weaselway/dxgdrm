@@ -125,7 +125,12 @@ static void dxgdrm_primary_atomic_update(struct drm_plane *plane,
 	 * framebuffer again to say so. Such a client is only seen if it sets
 	 * FB_DAMAGE_CLIPS. The proper signal for drawing in place is
 	 * DRM_IOCTL_MODE_DIRTYFB, which this driver does not implement (the
-	 * framebuffers have no .dirty); neither mutter nor KWin uses it. */
+	 * framebuffers have no .dirty); neither mutter nor KWin uses it.
+	 *
+	 * smithay (niri) also puts the primary plane into a commit that only
+	 * moves the cursor, but with the FB_DAMAGE_CLIPS blob of the last frame
+	 * it drew. The same framebuffer with the same blob again is that
+	 * commit, not a frame. */
 	mutex_lock(&dxg->frame_lock);
 	if (dxg->master && !dxg->owned) {
 		/* The master's first commit, maybe of the frame it left up
@@ -135,7 +140,8 @@ static void dxgdrm_primary_atomic_update(struct drm_plane *plane,
 		wake_up_interruptible_all(&dxg->frame_wq);
 	}
 	if (fb && fb == out->primary_fb &&
-	    !drm_plane_get_damage_clips_count(new_state)) {
+	    (!drm_plane_get_damage_clips_count(new_state) ||
+	     new_state->fb_damage_clips == old_state->fb_damage_clips)) {
 		mutex_unlock(&dxg->frame_lock);
 		return;
 	}
