@@ -25,7 +25,7 @@ damage, up to one frame per refresh.
   driver, without the feature bit (`c4c5d5d`). mutter and KWin set them
   whenever they exist.
 - The same primary framebuffer committed again without `FB_DAMAGE_CLIPS`, or
-  with the same blob as the commit before, is not a new frame. On the cursor plane, only a new framebuffer or explicit
+  with the same blob as the commit before, is not a new frame (`116b113`). On the cursor plane, only a new framebuffer or explicit
   damage is a new image (`9ea59b4`).
 
 ## Consequences
