@@ -1,16 +1,12 @@
-# Builds dxgdrm.ko for the WSL2 kernels captured in wsl-kernel's conf/, at
-# the revision flake.lock pins.
-#
-# The runner is not WSL, so `uname -r` is useless here and the config cannot
-# come from the running kernel -- each conf/kernel-<release>.conf names the
-# release it was captured from, and build-kernel-headers.sh takes both from it
-# via KERNEL_CONFIG. Adding a config to wsl-kernel adds a matrix leg once the
-# lock is updated; nothing here hardcodes a kernel version.
+# Builds the flake's dxgdrm package of every WSL kernel that wsl-kernel, at the
+# revision flake.lock pins, has a tree for: the x86_64 ones on x86_64 runners,
+# the arm64 ones on arm runners. The trees come from weaselway.cachix.org, so
+# adding a kernel to wsl-kernel and updating the lock adds a build. A v* tag
+# also publishes one tarball per kernel and arch as a release.
 name: build
 
 # Pushes to main, and pull requests -- not every push too, which ran a PR's
-# commits twice. Other branches can be built with workflow_dispatch. A v* tag
-# also publishes the modules as a release.
+# commits twice. Other branches can be built with workflow_dispatch.
 on:
   push:
     branches: [main]
@@ -22,112 +18,75 @@ permissions:
   contents: read
 
 jobs:
-  # The matrix has to exist before the job that uses it, and `ls conf` is not
-  # something a matrix expression can do -- hence this.
-  configs:
+  packages:
     runs-on: ubuntu-26.04
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
 
-      - id: wsl-kernel
-        run: echo "rev=$(jq -r '.nodes["wsl-kernel"].locked.rev' flake.lock)" >> "$GITHUB_OUTPUT"
+      - uses: cachix/install-nix-action@v31.11.1
 
-      - uses: actions/checkout@v7
-        with:
-          repository: weaselway/wsl-kernel
-          ref: ${{ steps.wsl-kernel.outputs.rev }}
-          path: wsl-kernel
-
+      # dxgdrm-<release> for x86_64, dxgdrm-arm64-<release> for arm64.
       - id: list
         run: |
-          matrix="$(ls wsl-kernel/conf/kernel-*.conf | jq -Rrc '[., inputs] | {config: .}')"
+          matrix="$(nix eval --json .#packages.x86_64-linux --apply builtins.attrNames | jq -c '[
+            .[] | select(test("^dxgdrm-(arm64-)?[0-9]"))
+            | {package: ., runner: (if startswith("dxgdrm-arm64-") then "ubuntu-26.04-arm" else "ubuntu-26.04" end)}
+          ]')"
           echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: configs
-    runs-on: ubuntu-26.04
+    needs: packages
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.configs.outputs.matrix) }}
+      matrix:
+        include: ${{ fromJSON(needs.packages.outputs.matrix) }}
+    name: build (${{ matrix.package }})
+    env:
+      PACKAGE: ${{ matrix.package }}
     steps:
       - uses: actions/checkout@v7
 
-      - id: wsl-kernel
-        run: echo "rev=$(jq -r '.nodes["wsl-kernel"].locked.rev' flake.lock)" >> "$GITHUB_OUTPUT"
+      - uses: cachix/install-nix-action@v31.11.1
 
-      - uses: actions/checkout@v7
+      # Without a token (pull requests from forks) the cache is only read from.
+      - uses: cachix/cachix-action@v17
         with:
-          repository: weaselway/wsl-kernel
-          ref: ${{ steps.wsl-kernel.outputs.rev }}
-          path: wsl-kernel
+          name: weaselway
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-      - name: Derive the target release from the config name
-        id: kernel
-        run: |
-          release="$(basename '${{ matrix.config }}' .conf)"
-          release="${release#kernel-}"
-          echo "release=${release}" >> "$GITHUB_OUTPUT"
+      - name: Build ${{ matrix.package }}
+        run: nix build --print-build-logs ".#\"${PACKAGE}\""
 
-      # Preparing the tree means building vmlinux, which is the slow part by a
-      # wide margin -- the CRCs in Module.symvers come from it, so it cannot be
-      # skipped, only cached. build-kernel-headers.sh keys its own .headers-ready
-      # stamp on the release; the cache key adds the config, since a config edit
-      # invalidates a tree the stamp would still accept.
-      #
-      # The kgcc toolchain is cached separately: it is small, and it is keyed on
-      # a version rather than on a kernel, so every leg shares one copy.
-      - name: Cache the prepared kernel tree
-        uses: actions/cache@v4
-        with:
-          path: build/wsl-kernel
-          key: wsl-kernel-${{ steps.kernel.outputs.release }}-${{ hashFiles(matrix.config) }}
-
-      - name: Cache the kernel.org toolchain
-        uses: actions/cache@v4
-        with:
-          path: build/kgcc
-          key: kgcc-${{ hashFiles('build-kernel-headers.sh') }}
-
-      # The same entry point a developer uses, so CI cannot drift into building
-      # in an environment nobody else has: docker-env.sh builds the image from
-      # the repo's Dockerfile, then runs build-kernel-headers.sh and `make all`
-      # inside it as the invoking user -- which is why the bind-mounted ./build
-      # comes back readable by the cache step above.
-      #
-      # The kernel it shares is the runner's and not the target, but nothing
-      # here consults it: KERNEL_CONFIG names the kernel instead of uname -r.
-      - name: Build dxgdrm.ko
-        env:
-          KERNEL_CONFIG: ${{ matrix.config }}
-        run: ./docker-env.sh
-
-      # modinfo is the check that the module is for the kernel intended, rather
-      # than for whatever tree happened to be cached: vermagic has to be the
-      # release the config was captured from, with no "+" from setlocalversion.
+      # vermagic has to be the release in the package name, with no "+" from
+      # setlocalversion.
       - name: Verify vermagic
         run: |
-          modinfo dxgdrm.ko
-          vermagic="$(modinfo -F vermagic dxgdrm.ko | cut -d' ' -f1)"
-          expected='${{ steps.kernel.outputs.release }}'
-          if [ "${vermagic}" != "${expected}" ]; then
-            echo "vermagic is '${vermagic}', expected '${expected}'" >&2
+          release="${PACKAGE#dxgdrm-}"
+          release="${release#arm64-}"
+          ko="result/lib/modules/${release}/extra/dxgdrm.ko"
+          modinfo "${ko}"
+          vermagic="$(modinfo -F vermagic "${ko}" | cut -d' ' -f1)"
+          if [ "${vermagic}" != "${release}" ]; then
+            echo "vermagic is '${vermagic}', expected '${release}'" >&2
             exit 1
           fi
 
+      # The package is the tarball's layout: lib/modules/<release>/extra with
+      # the modules and a modules.dep, and lib/udev/rules.d.
+      - name: Pack ${{ matrix.package }}.tar.gz
+        run: tar -C result --owner=0 --group=0 --mode=u+w -czf "${PACKAGE}.tar.gz" lib
+
       - uses: actions/upload-artifact@v7
         with:
-          name: dxgdrm-${{ steps.kernel.outputs.release }}
-          # The DRM core modules only exist for kernels built without it.
-          path: |
-            dxgdrm.ko
-            build/wsl-kernel/drivers/video/hdmi.ko
-            build/wsl-kernel/drivers/gpu/drm/drm.ko
-            build/wsl-kernel/drivers/gpu/drm/drm_kms_helper.ko
+          name: ${{ matrix.package }}
+          path: ${{ matrix.package }}.tar.gz
           if-no-files-found: error
 
-  # One dxgdrm-<kernel release>.tar.gz per kernel, for installs without Nix.
+  # dxgdrm-<release>.tar.gz and dxgdrm-arm64-<release>.tar.gz, for installs
+  # without Nix.
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
@@ -139,14 +98,8 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          path: artifacts
-
-      - name: Pack the tarballs
-        run: |
-          for dir in artifacts/dxgdrm-*/; do
-            release="$(basename "${dir}")"
-            ./release-tarball.sh "${dir}" "${release#dxgdrm-}" dist
-          done
+          path: dist
+          merge-multiple: true
 
       # A rerun replaces the assets of the existing release.
       - name: Publish the release
