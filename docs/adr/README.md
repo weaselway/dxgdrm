@@ -15,7 +15,6 @@ and of weaselwayd are in weaselway's `docs/adr`, and are referred to as
 | [0001](0001-render-node-for-d3d12.md) | A DRM render node for the d3d12 driver, which allocates no GPU memory | Accepted |
 | [0002](0002-driver-name.md) | The driver is named `dxgdrm` | Accepted |
 | [0003](0003-build-with-the-kernels-toolchain.md) | Build with the WSL kernel's own toolchain | Accepted |
-| [0004](0004-container-build-no-install-step.md) | The container build runs as the invoking user and stops before loading | Accepted |
 | [0005](0005-not-lib-modules.md) | The module is loaded by path, not from `/lib/modules` | Accepted |
 | [0006](0006-one-build-per-captured-config.md) | One build per captured kernel config, keyed on the release | Accepted |
 | [0007](0007-fences-from-eventfds.md) | D3D12 fences become sync_files through an eventfd watcher | Accepted |
@@ -37,6 +36,7 @@ and of weaselwayd are in weaselway's `docs/adr`, and are referred to as
 | [0023](0023-fixed-set-of-outputs.md) | A fixed set of outputs, connected by the presenter | Accepted |
 | [0024](0024-resources-shared-by-the-host.md) | The module takes resources the host shares with the VM | Accepted |
 | [0025](0025-ready-commits-run-in-the-caller.md) | Nonblocking commits that are ready run in the caller's thread | Accepted |
+| [0026](0026-builds-go-through-the-flake.md) | All builds go through the flake, and there is no install step | Accepted |
 
 ## Known risks
 
@@ -50,14 +50,10 @@ Found while writing these records, details in the linked files:
   until one is added ([0006](0006-one-build-per-captured-config.md)).
 - Two presenters at once take frames and acknowledgements from each other
   ([0014](0014-presenter-ioctls-on-the-render-node.md)).
-- On a host other than x86_64 the module compiles but does not load
-  ([0003](0003-build-with-the-kernels-toolchain.md)).
 - A GPU job that takes longer than `fence_timeout_ms` signals its fence as
   failed ([0007](0007-fences-from-eventfds.md)).
 - A client that draws in place without a new `FB_DAMAGE_CLIPS` blob is not seen
   ([0015](0015-cursor-plane-behaviour.md)).
-- The container build and CI were untested for kernels without DRM core when
-  that support was added ([0017](0017-drm-core-as-modules.md)).
 - Host sharing hooks dxgkrnl internals and an undocumented Windows message;
   a kernel or Windows update can break it, and a share that races the hook
   fails after 5 s ([0024](0024-resources-shared-by-the-host.md)).

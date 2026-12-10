@@ -91,26 +91,32 @@ The arm64 modules are built but not yet tested on an ARM device.
 
 ## Building and loading
 
-WSL has no `/lib/modules/$(uname -r)/build`, so building this module means
-fetching the matching kernel source first. `docker-env.sh` does the whole
-thing in a container and needs no build tooling on the host:
+WSL has no `/lib/modules/$(uname -r)/build`, so the build uses prepared kernel
+trees from [wsl-kernel](https://github.com/weaselway/wsl-kernel), one per
+supported WSL kernel release. Building needs Nix with flakes:
 
 ```sh
-./docker-env.sh                 # build the kernel tree, then dxgdrm.ko
-sudo modprobe ./dxgdrm.ko
+nix build                  # on Windows on ARM: nix build .#dxgdrm-all-arm64
+sudo modprobe -d result dxgdrm
 sudo udevadm trigger --subsystem-match=drm
 sudo udevadm settle
 ```
 
-`6.18.40.1` is built without DRM core, `6.18.54.1` with DRM core but without
-the KMS helpers. The build then produces what is missing as modules (all three
-for 40.1, only `drm_kms_helper.ko` for 54.1), which have to be loaded before
-`dxgdrm.ko`, in this order:
+`result` has the same layout as a release tarball, with one module per
+supported kernel release. Nix downloads the kernel trees from
+weaselway.cachix.org if you add it as a substituter. Otherwise it builds one
+tree per release, which takes about 6 minutes and 1.8 GB each.
+
+To change the module, build it with `make` in the dev shell. It sets `KDIR` to
+the tree of the newest x86_64 kernel release, with the DRM modules that release
+lacks already built, and `KGCC` to the compiler the kernel was built with.
+Kernels from `6.18.54.1` on lack only the KMS helpers, so load those first:
 
 ```sh
-sudo modprobe ./build/wsl-kernel/drivers/video/hdmi.ko
-sudo modprobe ./build/wsl-kernel/drivers/gpu/drm/drm.ko
-sudo modprobe ./build/wsl-kernel/drivers/gpu/drm/drm_kms_helper.ko
+nix develop
+make
+sudo modprobe $KDIR/drivers/gpu/drm/drm_kms_helper.ko
+sudo modprobe ./dxgdrm.ko
 ```
 
 Install the udev rules once. `/etc/udev/rules.d` is on the distro's own disk,
@@ -121,21 +127,12 @@ sudo install -D -m 0644 99-dxgdrm.rules /etc/udev/rules.d/99-dxgdrm.rules
 sudo udevadm control --reload
 ```
 
-The first run clones and builds the WSL kernel, which is slow. The result is
-cached in `./build` and reused until a WSL kernel update moves `uname -r`.
-
 There is no install step. WSL mounts `/usr/lib/modules/$(uname -r)` itself, as
 an overlay whose upper layer lives in WSL's own mount namespace, so a module
 copied into `.../extra` is gone again at the next `wsl --shutdown`, and
 `modprobe dxgdrm` by name, which searches exactly there, then finds nothing.
-The module is loaded straight out of this directory instead. The `./` matters:
-`modprobe` only treats its argument as a file if it contains a slash.
-
-The last commands run on the host: they load the module into the kernel the
-container shares, which isn't something to do from inside it. Everything else
-should go through `docker-env.sh`.
-
-Requires Docker, and `sudo` on the host for the `modprobe`/`udevadm` steps.
+The module is loaded from `result` or from this directory instead. The `./`
+matters: `modprobe` only treats its argument as a file if it contains a slash.
 
 Deploying this properly is [weaselway/weaselway]'s job: its NixOS image takes
 the module from this repo's flake (see [WEASELWAY.md](WEASELWAY.md)) and loads
@@ -167,9 +164,8 @@ modetest -M dxgdrm        # four connectors and CRTCs, each with a primary and a
 ## Further reading
 
 [BUILD-NOTES.md](BUILD-NOTES.md) explains why this needs its own kernel
-build, why the compiler has to match the one the kernel was built with, what
-the container setup does, and whether the module can be prebuilt and copied
-to other machines.
+build, why the compiler has to match the one the kernel was built with, and
+whether the module can be prebuilt and copied to other machines.
 
 ## License
 

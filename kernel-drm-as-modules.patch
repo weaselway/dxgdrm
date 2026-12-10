@@ -9,7 +9,7 @@ the way of building them against the stock config:
 - DRM_KMS_HELPER has no prompt and is only ever selected by a driver. dxgdrm
   is out of tree and cannot select it, so give it a prompt.
 
-Not for upstream; applied by flake.nix and build-kernel-headers.sh.
+Not for upstream; applied by flake.nix.
 
 --- a/drivers/gpu/drm/Kconfig
 +++ b/drivers/gpu/drm/Kconfig

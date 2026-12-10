@@ -15,7 +15,7 @@ changes it, because `DRM` selects `HDMI`, a bool that puts `hdmi.o` into
 
 - For a kernel whose config has `CONFIG_DRM` unset, `build-drm-modules.sh`
   builds `hdmi.ko`, `drm.ko` and `drm_kms_helper.ko` from the same tree
-  (`315e0e4`). The flake and the container build both use it.
+  (`315e0e4`). The flake runs it.
 - `kernel-drm-as-modules.patch` makes `HDMI` a tristate, so it follows `DRM=m`
   into a module, and gives `DRM_KMS_HELPER` a prompt.
 - `vmlinux` is built first from the stock config and not rebuilt. The three
@@ -37,5 +37,5 @@ changes it, because `DRM` selects `HDMI`, a bool that puts `hdmi.o` into
   compositor the KMS node (weaselway 0022).
 - Whether a kernel needs this is read from its config. Nothing has to be
   configured per kernel.
-- The container build and the CI workflow were untested for this when it was
-  added.
+- CI builds the flake's packages, so it builds these modules for every
+  release that needs them (0022).

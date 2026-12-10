@@ -16,8 +16,6 @@ the release string, and the old module is rejected. CI runners are not WSL, so
   named after its release. The release comes from the file name, because the
   config does not state it, and is checked against the prepared tree's
   `kernel.release`.
-- `KERNEL_CONFIG` makes `build-kernel-headers.sh` use such a file instead of
-  the running kernel.
 - CI builds the flake's package of each release, one matrix leg each (see
   0022).
 - The flake has a `kernels` attribute with the source hash of each release.

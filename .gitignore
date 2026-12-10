@@ -13,9 +13,3 @@
 
 # nix build output (GC root for the prepared kernel tree)
 /result
-
-# build-kernel-headers.sh output (kernel tree, toolchain).
-/build/
-
-# wsl-kernel checkout of the CI workflow (configs for the container build).
-/wsl-kernel/
