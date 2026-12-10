@@ -1,6 +1,6 @@
 # 0011. A virtual KMS display whose commits go to a userspace presenter
 
-Status: Accepted, the vblank superseded by 0019
+Status: Accepted
 
 ## Context
 
@@ -15,9 +15,9 @@ separate process could get the frames to Windows.
   with a primary plane (XRGB8888 and ARGB8888, with `FB_DAMAGE_CLIPS`), a
   256 x 256 cursor plane, an encoder and a connector (`7909f33`, `cc4feac`).
   The compositor uses the primary node, `card0`.
-- Nothing is scanned out and there is no vblank. A commit records which
-  framebuffer each plane of an output shows and what was damaged, bumps that
-  output's sequence number and wakes the presenter.
+- Nothing is scanned out. Each CRTC has a virtual vblank (see 0019). A
+  commit records which framebuffer each plane of an output shows and what was
+  damaged, bumps that output's sequence number and wakes the presenter.
 - The presenter, weaselwayd, uses ioctls on the render node (see 0014). Each
   takes the output it is about:
   - `DXGDRM_GET_FRAME` returns the buffer, its size and format, the damage
@@ -25,7 +25,7 @@ separate process could get the frames to Windows.
     a compositor holds DRM master. After the first call the file polls
     readable when there is a commit to fetch (`a923e2a`), and
     `DXGDRM_GET_FRAME_NOWAIT` fetches an output without blocking.
-  - `DXGDRM_ACK_FRAME` paces the compositor (see 0013).
+  - `DXGDRM_ACK_FRAME` paces the compositor (see 0019).
   - `DXGDRM_READ_PIXELS` copies a dumb buffer's pixels out.
   - `DXGDRM_SET_MODE` connects or disconnects an output, and sets the size of
     the one mode its connector offers, its suggested position and its

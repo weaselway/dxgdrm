@@ -5,8 +5,9 @@ consequences, including known risks. They were written after the fact, from
 the header comments in `dxgdrm.c` (since split into `dxgdrm_*.c`) and
 `dxgdrm_drm.h`, BUILD-NOTES.md and the commit messages.
 
-New decisions get the next number. A changed decision gets a new record, and
-the old one gets the status "Superseded by NNNN". Records of the distribution
+New decisions get the next number. When a decision changes, its record is
+edited to state what holds now. A record that no longer holds is deleted, and
+its number is not reused. Records of the distribution
 and of weaselwayd are in weaselway's `docs/adr`, and are referred to as
 "weaselway NNNN".
 
@@ -21,15 +22,14 @@ and of weaselwayd are in weaselway's `docs/adr`, and are referred to as
 | [0008](0008-syncobjs-from-drm-core.md) | Syncobjs come from DRM core, through feature bits only | Accepted |
 | [0009](0009-uapi-extends-by-zero-extension.md) | The uapi structs grow at the end, and new fields must be zero | Accepted |
 | [0010](0010-kernel-tree-out-of-the-closure.md) | The kernel tree stays out of the module's runtime closure | Accepted |
-| [0011](0011-virtual-kms-display.md) | A virtual KMS display whose commits go to a userspace presenter | Accepted, the vblank superseded by 0019 |
-| [0012](0012-shared-handles-and-dumb-buffers.md) | Framebuffers are wrapped D3D12 shared handles or dumb buffers | Accepted, amended by 0021 |
-| [0013](0013-flip-waits-for-the-presenter.md) | A page flip completes when the presenter has taken the frame | Superseded by 0019 |
+| [0011](0011-virtual-kms-display.md) | A virtual KMS display whose commits go to a userspace presenter | Accepted |
+| [0012](0012-shared-handles-and-dumb-buffers.md) | Framebuffers are wrapped D3D12 shared handles or dumb buffers | Accepted |
 | [0014](0014-presenter-ioctls-on-the-render-node.md) | The presenter's ioctls are allowed on the render node | Accepted (spike shortcut) |
 | [0015](0015-cursor-plane-behaviour.md) | Hotspot properties without `DRIVER_CURSOR_HOTSPOT`, and only new frames count | Accepted |
 | [0016](0016-udev-mode-only.md) | The udev rule sets mode 0666 on both nodes, and no group | Accepted |
 | [0017](0017-drm-core-as-modules.md) | DRM core is built as modules for kernels without it | Accepted |
 | [0018](0018-refresh-rate-from-the-presenter.md) | The presenter sets the mode's refresh rate | Accepted |
-| [0019](0019-flips-complete-on-a-virtual-vblank.md) | Flips complete on a virtual vblank | Accepted |
+| [0019](0019-flips-complete-on-a-virtual-vblank.md) | Flips complete on a virtual vblank, after the presenter took the frame | Accepted |
 | [0020](0020-presenter-shifts-the-vblank.md) | The presenter shifts the vblank | Accepted |
 | [0021](0021-shared-handles-leave-as-dma-bufs.md) | Wrapped shared handles can leave as dma-bufs | Accepted |
 | [0022](0022-kernel-trees-from-wsl-kernel.md) | Kernel trees come from wsl-kernel, with a pinned nixpkgs | Accepted |

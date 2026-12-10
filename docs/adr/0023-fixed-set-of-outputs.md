@@ -17,7 +17,7 @@ connector later is not something DRM supports for a device like this.
 
 - The device has `DXGDRM_MAX_OUTPUTS` (4) outputs (`cc4feac`). Each output is
   a CRTC with a primary and a cursor plane, an encoder and a connector, with
-  its own mode, refresh rate, damage, flip pacing (0013) and vblank (0019,
+  its own mode, refresh rate, damage, flip pacing and vblank (0019,
   0020).
 - Output 0 is connected from the start, at the module parameters' mode. The
   others are disconnected and report no modes until the presenter connects

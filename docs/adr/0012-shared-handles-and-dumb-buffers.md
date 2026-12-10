@@ -1,6 +1,6 @@
 # 0012. Framebuffers are wrapped D3D12 shared handles or dumb buffers
 
-Status: Accepted, amended by 0021
+Status: Accepted
 
 ## Context
 

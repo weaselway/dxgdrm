@@ -7,7 +7,7 @@ Status: Accepted
 The one mode the connector offered had a fixed 60 Hz clock. Compositors run
 their frame clock at the mode's rate, so the desktop was capped at 60 fps on a
 faster Windows monitor, although `DXGDRM_ACK_FRAME` already holds the
-compositor to the presenter's pace (see 0013). Reported in weaselway issue #2.
+compositor to the presenter's pace (see 0019). Reported in weaselway issue #2.
 
 ## Decision
 
