@@ -21,8 +21,13 @@ trees and copied the kbuild setup from here.
   applies `kernel-drm-as-modules.patch`, runs `build-drm-modules.sh` (0017)
   and then builds dxgdrm with `M=`.
 - The dev shell's `KDIR` is a tree with the DRM modules built, made on demand.
-- CI's container build checks out wsl-kernel at the revision `flake.lock`
-  pins, for its configs.
+- wsl-kernel also has arm64 trees, for WSL on Windows on ARM. The flake
+  builds `dxgdrm-arm64-<release>` and `dxgdrm-all-arm64` from them with the
+  same arguments.
+- CI builds the flake's packages: the x86_64 ones on x86_64 runners, the
+  arm64 ones on arm runners. The trees come from weaselway.cachix.org, where
+  wsl-kernel's CI pushes them. A release packs each package as
+  `dxgdrm-<release>.tar.gz` or `dxgdrm-arm64-<release>.tar.gz`.
 
 ## Consequences
 

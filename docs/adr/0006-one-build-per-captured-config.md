@@ -18,8 +18,8 @@ the release string, and the old module is rejected. CI runners are not WSL, so
   `kernel.release`.
 - `KERNEL_CONFIG` makes `build-kernel-headers.sh` use such a file instead of
   the running kernel.
-- CI builds one matrix leg per file in `conf/`. It caches the prepared kernel
-  tree keyed on the release and the config's hash.
+- CI builds the flake's package of each release, one matrix leg each (see
+  0022).
 - The flake has a `kernels` attribute with the source hash of each release.
   `dxgdrm-all` contains one module per release, at
   `lib/modules/<release>/extra/dxgdrm.ko`, plus the udev rules. For kernels
@@ -36,6 +36,6 @@ the release string, and the old module is rejected. CI runners are not WSL, so
 - The loader picks the module matching `uname -r`, and a kernel without a
   build is a missing file, not a vermagic error.
 - Supported today: `6.18.40.1`, `6.18.54.1`, `6.18.58.1` and `6.18.64.1`
-  (`-microsoft-standard-WSL2`), x86_64 only. `6.18.33.2` was dropped: it has
+  (`-microsoft-standard-WSL2`), on x86_64 and arm64. `6.18.33.2` was dropped: it has
   no DRM vblank timer helpers (`drm_vblank_helper.h`), which 0019 needs. A custom kernel set with
   `kernel=` in `.wslconfig` is not covered.

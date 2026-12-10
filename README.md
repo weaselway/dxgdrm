@@ -72,7 +72,8 @@ as the module loads.
 ## Releases
 
 Each `v*` tag gets a GitHub release with one `dxgdrm-<kernel release>.tar.gz`
-per supported WSL kernel, built by CI. It contains
+per supported WSL kernel, built by CI, and one `dxgdrm-arm64-<kernel
+release>.tar.gz` for the arm64 kernel of WSL on Windows on ARM. Each contains
 `lib/modules/<kernel release>/extra/` with `dxgdrm.ko`, the DRM core modules
 that kernel lacks and a `modules.dep`, plus the udev rules under
 `lib/udev/rules.d/`. Unpack it into a directory and load the module from
@@ -84,6 +85,9 @@ curl -fL https://github.com/weaselway/dxgdrm/releases/latest/download/dxgdrm-$(u
     sudo tar -C /opt/dxgdrm -xz
 sudo modprobe -d /opt/dxgdrm dxgdrm
 ```
+
+On Windows on ARM, download `dxgdrm-arm64-$(uname -r).tar.gz` instead.
+The arm64 modules are built but not yet tested on an ARM device.
 
 ## Building and loading
 

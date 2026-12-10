@@ -41,12 +41,8 @@ trusted — the prepared tree's `include/config/kernel.release` has to match, th
 same check the WSL path already made.
 
 The GitHub Actions workflow ([.github/workflows/build.yml](.github/workflows/build.yml))
-runs exactly that, through [docker-env.sh](docker-env.sh) rather than directly,
-once per config in wsl-kernel's `conf/`, at the revision `flake.lock` pins —
-so adding a config there and updating the lock adds a build, and CI
-builds in the same container everyone else does. It caches the prepared kernel tree — `vmlinux` is most of the wall clock
-— keyed on the release *and* the config's hash, since editing a config leaves
-the script's own `.headers-ready` stamp still looking valid.
+does not use this path. It builds the flake's packages, whose kernel trees
+come from wsl-kernel (ADR 0022).
 
 ## Matching the kernel's compiler
 
