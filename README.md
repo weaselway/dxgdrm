@@ -71,22 +71,24 @@ as the module loads.
 
 ## Releases
 
-Each `v*` tag gets a GitHub release with one `dxgdrm-<kernel release>.tar.gz`
-per supported WSL kernel, built by CI, and one `dxgdrm-arm64-<kernel
-release>.tar.gz` for the arm64 kernel of WSL on Windows on ARM. Each contains
-`lib/modules/<kernel release>/extra/` with `dxgdrm.ko`, the DRM core modules
-that kernel lacks and a `modules.dep`, plus the udev rules under
-`lib/udev/rules.d/`. Unpack it into a directory and load the module from
+Each `v*` tag gets a GitHub release, built by CI, with one
+`dxgdrm-<arch>-<kernel release>.tar.gz` per supported WSL kernel and
+architecture: `amd64` for x86_64, `arm64` for WSL on Windows on ARM. Releases
+up to v1.6.2 name the x86_64 tarballs `dxgdrm-<kernel release>.tar.gz`.
+
+Each tarball contains `lib/modules/<kernel release>/extra/` with `dxgdrm.ko`,
+the DRM core modules that kernel lacks and a `modules.dep`, plus the udev
+rules under `lib/udev/rules.d/`. Unpack it into a directory and load the module from
 there; `modprobe` loads the DRM core modules first:
 
 ```sh
+arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
 sudo mkdir -p /opt/dxgdrm
-curl -fL https://github.com/weaselway/dxgdrm/releases/latest/download/dxgdrm-$(uname -r).tar.gz |
+curl -fL https://github.com/weaselway/dxgdrm/releases/latest/download/dxgdrm-$arch-$(uname -r).tar.gz |
     sudo tar -C /opt/dxgdrm -xz
 sudo modprobe -d /opt/dxgdrm dxgdrm
 ```
 
-On Windows on ARM, download `dxgdrm-arm64-$(uname -r).tar.gz` instead.
 The arm64 modules are built but not yet tested on an ARM device.
 
 ## Building and loading

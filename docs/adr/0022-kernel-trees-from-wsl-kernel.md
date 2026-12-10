@@ -27,7 +27,8 @@ trees and copied the kbuild setup from here.
 - CI builds the flake's packages: the x86_64 ones on x86_64 runners, the
   arm64 ones on arm runners. The trees come from weaselway.cachix.org, where
   wsl-kernel's CI pushes them. A release packs each package as
-  `dxgdrm-<release>.tar.gz` or `dxgdrm-arm64-<release>.tar.gz`.
+  `dxgdrm-amd64-<release>.tar.gz` or `dxgdrm-arm64-<release>.tar.gz`
+  (`dxgdrm-<release>.tar.gz` for x86_64 up to v1.6.2).
 
 ## Consequences
 

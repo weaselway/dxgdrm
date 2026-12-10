@@ -27,12 +27,18 @@ jobs:
 
       - uses: cachix/install-nix-action@v31.11.1
 
-      # dxgdrm-<release> for x86_64, dxgdrm-arm64-<release> for arm64.
+      # Packages dxgdrm-<release> for x86_64 and dxgdrm-arm64-<release> for
+      # arm64. Their tarballs are dxgdrm-amd64-<release> and
+      # dxgdrm-arm64-<release>.
       - id: list
         run: |
           matrix="$(nix eval --json .#packages.x86_64-linux --apply builtins.attrNames | jq -c '[
             .[] | select(test("^dxgdrm-(arm64-)?[0-9]"))
-            | {package: ., runner: (if startswith("dxgdrm-arm64-") then "ubuntu-26.04-arm" else "ubuntu-26.04" end)}
+            | (if startswith("dxgdrm-arm64-")
+               then {arch: "arm64", runner: "ubuntu-26.04-arm"}
+               else {arch: "amd64", runner: "ubuntu-26.04"} end)
+              + {package: ., release: sub("^dxgdrm-(arm64-)?"; "")}
+            | .asset = "dxgdrm-\(.arch)-\(.release)"
           ]')"
           echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
 
@@ -46,6 +52,8 @@ jobs:
     name: build (${{ matrix.package }})
     env:
       PACKAGE: ${{ matrix.package }}
+      RELEASE: ${{ matrix.release }}
+      ASSET: ${{ matrix.asset }}
     steps:
       - uses: actions/checkout@v7
 
@@ -64,29 +72,27 @@ jobs:
       # setlocalversion.
       - name: Verify vermagic
         run: |
-          release="${PACKAGE#dxgdrm-}"
-          release="${release#arm64-}"
-          ko="result/lib/modules/${release}/extra/dxgdrm.ko"
+          ko="result/lib/modules/${RELEASE}/extra/dxgdrm.ko"
           modinfo "${ko}"
           vermagic="$(modinfo -F vermagic "${ko}" | cut -d' ' -f1)"
-          if [ "${vermagic}" != "${release}" ]; then
-            echo "vermagic is '${vermagic}', expected '${release}'" >&2
+          if [ "${vermagic}" != "${RELEASE}" ]; then
+            echo "vermagic is '${vermagic}', expected '${RELEASE}'" >&2
             exit 1
           fi
 
       # The package is the tarball's layout: lib/modules/<release>/extra with
       # the modules and a modules.dep, and lib/udev/rules.d.
-      - name: Pack ${{ matrix.package }}.tar.gz
-        run: tar -C result --owner=0 --group=0 --mode=u+w -czf "${PACKAGE}.tar.gz" lib
+      - name: Pack ${{ matrix.asset }}.tar.gz
+        run: tar -C result --owner=0 --group=0 --mode=u+w -czf "${ASSET}.tar.gz" lib
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.package }}
-          path: ${{ matrix.package }}.tar.gz
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}.tar.gz
           if-no-files-found: error
 
-  # dxgdrm-<release>.tar.gz and dxgdrm-arm64-<release>.tar.gz, for installs
-  # without Nix.
+  # dxgdrm-amd64-<release>.tar.gz and dxgdrm-arm64-<release>.tar.gz, for
+  # installs without Nix.
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
