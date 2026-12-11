@@ -33,6 +33,8 @@ nix build                    # dxgdrm-all: one module per kernel wsl-kernel supp
   [BUILD-NOTES.md](BUILD-NOTES.md#kernels-without-drm-core). The package
   carries them next to `dxgdrm.ko` with a `modules.dep`, so it is a module
   root of its own: `modprobe -d result dxgdrm` loads all four in order.
+- **evdev.** The arm64 kernels lack it, so their packages carry `evdev.ko`
+  too, for `modprobe -d result evdev`.
 - **The dev shell** exports `KDIR`, `ARCH=x86_64`, `CROSS_COMPILE` and `KGCC`.
   `KDIR` is the newest x86_64 tree with the DRM modules built, which
   `nix develop` builds on first use. The [Makefile](Makefile) reads both, so

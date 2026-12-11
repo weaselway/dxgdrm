@@ -28,6 +28,11 @@ changes it, because `DRM` selects `HDMI`, a bool that puts `hdmi.o` into
   fails if anything but `DRM_KMS_HELPER=m` changes.
 - The package installs them next to `dxgdrm.ko` and runs `depmod`, so
   `modprobe -d <package> dxgdrm` loads all four in order (see 0005).
+- The arm64 kernels have no evdev (`# CONFIG_INPUT_EVDEV is not set`), and
+  without it the compositor gets no input. For such a kernel the flake also
+  builds `evdev.ko`, before the DRM modules, and fails if setting
+  `INPUT_EVDEV=m` changes any other option. weaselway loads it from the
+  package when WSL's modules have none.
 
 ## Consequences
 
