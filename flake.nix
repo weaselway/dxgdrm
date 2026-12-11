@@ -59,7 +59,13 @@
           '';
           external = lib.cleanSource self;
           install = drm ++ [ "M/dxgdrm.ko" ];
+          # The modules' BTF refers to the type IDs of the rebuilt vmlinux, not
+          # WSL's. The arm64 kernels refuse such a module ("BTF: -22", no
+          # MODULE_ALLOW_BTF_MISMATCH); without BTF they skip the check.
           postInstall = ''
+            for ko in $out/lib/modules/*/extra/*.ko; do
+              "$CROSS_COMPILE"objcopy --remove-section=.BTF --remove-section=.BTF.base "$ko"
+            done
             install -Dm644 ${./99-dxgdrm.rules} $out/lib/udev/rules.d/99-dxgdrm.rules
           '';
         };

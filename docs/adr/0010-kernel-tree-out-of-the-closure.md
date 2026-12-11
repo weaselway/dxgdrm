@@ -12,8 +12,13 @@ asset.
 
 ## Decision
 
-- The flake strips the module's debug info. `.BTF` and the symbol versions
-  stay.
+- The flake strips the module's debug info. The symbol versions stay.
+- The flake also removes `.BTF` and `.BTF.base` (the type information the
+  kernel checks at load time). They describe the rebuilt vmlinux, whose type
+  IDs differ from WSL's, and the arm64 kernels refuse such a module with
+  `BTF: -22`. The x86_64 kernels only warn
+  (`CONFIG_MODULE_ALLOW_BTF_MISMATCH=y`). Without BTF, BPF tools cannot
+  trace the module's types.
 - The remaining store hash is blanked.
 - The package forbids references to the kernel tree and the toolchain, so the
   build fails if one comes back.
