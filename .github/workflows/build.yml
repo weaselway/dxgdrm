@@ -64,6 +64,9 @@ jobs:
         with:
           name: weaselway
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          # Skip debuginfo and downloads (source tarballs) to
+          # keep the 5 GB cache for built paths.
+          pushFilter: '(-debug|-source|\.tar\.(xz|gz|zst)|\.zip)$'
 
       - name: Build ${{ matrix.package }}
         run: nix build --print-build-logs ".#\"${PACKAGE}\""
