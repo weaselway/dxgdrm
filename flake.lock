@@ -30,11 +30,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796923048,
-        "narHash": "sha256-DnaTJd/DTizFAN4BI8g86Sxp3yP6VvxZEGa/27lLtqQ=",
+        "lastModified": 1796962398,
+        "narHash": "sha256-eJ45vVjKpmLDPBKV0CMeNDhdHdLjWfG+PmRp0kXC7E4=",
         "owner": "weaselway",
         "repo": "wsl-kernel",
-        "rev": "d3d3b0ef81b00c00c4cda5c86d898b3be9a36427",
+        "rev": "aec0f9976014ed9e2d26de2df12682e3a9407dda",
         "type": "github"
       },
       "original": {
