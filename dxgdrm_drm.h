@@ -216,6 +216,20 @@ struct drm_dxgdrm_get_frame {
 	 */
 	__u32 luid_low;
 	__s32 luid_high;
+
+	/**
+	 * @colorspace: out, the connector's "Colorspace" property for this
+	 * frame, a DRM_MODE_COLORIMETRY_* value: 0 default, 9 BT2020_RGB.
+	 * A change counts as a new frame with DXGDRM_FRAME_DAMAGE_FULL. Since
+	 * driver version 1.5.
+	 */
+	__u32 colorspace;
+	/**
+	 * @eotf: out, the transfer curve from the connector's
+	 * "HDR_OUTPUT_METADATA" property, as in CTA-861: 0 SDR, 2 PQ; 0
+	 * without a metadata blob. Like @colorspace. Since driver version 1.5.
+	 */
+	__u32 eotf;
 };
 
 #define DXGDRM_PLANE_PRIMARY	0

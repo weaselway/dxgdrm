@@ -48,12 +48,20 @@ struct dxgdrm_output {
 	struct drm_dxgdrm_rect damage[DXGDRM_MAX_DAMAGE_RECTS];
 	unsigned int num_damage;
 	bool damage_full;
+	/* The connector's Colorspace and EOTF of the frame, see
+	 * dxgdrm_crtc_atomic_begin(). */
+	u32 colorspace, eotf;
 
 	/* Whether the connector is connected, and the one mode it offers and
 	 * where it sits, see dxgdrm_set_mode_ioctl(). Under frame_lock. */
 	bool connected;
 	unsigned int mode_width, mode_height, mode_refresh_mhz;
 	unsigned int x, y, width_mm, height_mm;
+
+	/* A Colorspace or EOTF the commit in progress brings, not yet told to
+	 * the presenter. Only the commit touches these. */
+	bool tag_pending;
+	u32 pending_colorspace, pending_eotf;
 
 	/*
 	 * Flip throttling, see dxgdrm_crtc_atomic_flush(). @flip_seq is the

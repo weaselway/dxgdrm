@@ -157,6 +157,8 @@ int dxgdrm_get_frame_ioctl(struct drm_device *dev, void *data,
 		args->flags |= DXGDRM_FRAME_OWNED;
 	if (out->damage_full)
 		args->flags |= DXGDRM_FRAME_DAMAGE_FULL;
+	args->colorspace = out->colorspace;
+	args->eotf = out->eotf;
 	args->num_damage = out->num_damage;
 	memcpy(args->damage, out->damage,
 	       out->num_damage * sizeof(out->damage[0]));

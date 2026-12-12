@@ -104,6 +104,18 @@ static void dxgdrm_add_damage(struct dxgdrm_output *out,
 	rect->y2 = clip->y2;
 }
 
+/* Hand a Colorspace or EOTF the commit brought to the presenter, as a frame
+ * that needs to be read in full. With frame_lock held. */
+static void dxgdrm_apply_tag_locked(struct dxgdrm_output *out)
+{
+	if (!out->tag_pending)
+		return;
+	out->tag_pending = false;
+	out->colorspace = out->pending_colorspace;
+	out->eotf = out->pending_eotf;
+	out->damage_full = true;
+}
+
 static void dxgdrm_primary_atomic_update(struct drm_plane *plane,
 					 struct drm_atomic_state *state)
 {
@@ -167,6 +179,8 @@ static void dxgdrm_primary_atomic_update(struct drm_plane *plane,
 		drm_atomic_for_each_plane_damage(&iter, &clip)
 			dxgdrm_add_damage(out, &clip);
 	}
+	/* With the frame, so the presenter never sees it under the old one. */
+	dxgdrm_apply_tag_locked(out);
 
 	out->primary_seq++;
 	out->seq++;
@@ -309,6 +323,36 @@ void dxgdrm_flip_timeout(struct timer_list *timer)
 }
 
 /*
+ * The connector's Colorspace and HDR_OUTPUT_METADATA say how to read the
+ * frame. A commit that changes them has the connector in it, which brings the
+ * CRTC in too (drm_atomic_get_connector_state()). Noted here, before the
+ * planes, and handed on with the commit's new frame, or in atomic_flush if
+ * there is none.
+ */
+static void dxgdrm_crtc_atomic_begin(struct drm_crtc *crtc,
+				     struct drm_atomic_state *state)
+{
+	struct dxgdrm_output *out = crtc_to_output(crtc);
+	struct drm_connector_state *conn_state =
+		drm_atomic_get_new_connector_state(state, &out->connector);
+	struct drm_property_blob *blob;
+	u32 eotf = 0;
+
+	if (!conn_state || conn_state->crtc != crtc)
+		return;
+
+	blob = conn_state->hdr_output_metadata;
+	if (blob && blob->length >= sizeof(struct hdr_output_metadata))
+		eotf = ((struct hdr_output_metadata *)blob->data)
+			       ->hdmi_metadata_type1.eotf;
+
+	out->pending_colorspace = conn_state->colorspace;
+	out->pending_eotf = eotf;
+	out->tag_pending = conn_state->colorspace != out->colorspace ||
+			   eotf != out->eotf;
+}
+
+/*
  * Back-pressure. The compositor does not start its next frame for an output
  * before the flip event of the previous one. A commit that brings a new frame
  * gets its event only when a presenter says it has taken that frame, so a
@@ -325,11 +369,25 @@ void dxgdrm_flip_timeout(struct timer_list *timer)
 static void dxgdrm_crtc_atomic_flush(struct drm_crtc *crtc,
 				     struct drm_atomic_state *state)
 {
+	struct dxgdrm_device *dxg = to_dxgdrm(crtc->dev);
 	struct dxgdrm_output *out = crtc_to_output(crtc);
 	struct drm_pending_vblank_event *event = crtc->state->event;
 	u64 flip_seq = out->flip_seq;
 
 	out->flip_seq = 0;
+
+	/* A new Colorspace or EOTF without a new frame: the frame on screen
+	 * again, to be read in full, and flipped like a new one. */
+	if (out->tag_pending) {
+		mutex_lock(&dxg->frame_lock);
+		dxgdrm_apply_tag_locked(out);
+		if (!flip_seq && out->primary_fb)
+			flip_seq = ++out->primary_seq;
+		out->seq++;
+		mutex_unlock(&dxg->frame_lock);
+		wake_up_interruptible_all(&dxg->frame_wq);
+	}
+
 	if (!event)
 		return;
 	crtc->state->event = NULL;
@@ -423,6 +481,7 @@ static int dxgdrm_crtc_enable_vblank(struct drm_crtc *crtc)
 }
 
 static const struct drm_crtc_helper_funcs dxgdrm_crtc_helper_funcs = {
+	.atomic_begin	= dxgdrm_crtc_atomic_begin,
 	.atomic_flush	= dxgdrm_crtc_atomic_flush,
 	.atomic_enable	= drm_crtc_vblank_atomic_enable,
 	.atomic_disable	= drm_crtc_vblank_atomic_disable,
@@ -666,6 +725,17 @@ static int dxgdrm_output_init(struct dxgdrm_device *dxg,
 	ret = drm_connector_attach_encoder(&out->connector, &out->encoder);
 	if (ret)
 		return ret;
+
+	/* Only BT2020_RGB besides Default: what HDR10 needs. KWin looks for
+	 * that value. */
+	ret = drm_mode_create_hdmi_colorspace_property(&out->connector,
+						       BIT(DRM_MODE_COLORIMETRY_BT2020_RGB));
+	if (ret)
+		return ret;
+	ret = drm_connector_attach_colorspace_property(&out->connector);
+	if (ret)
+		return ret;
+	drm_connector_attach_hdr_output_metadata_property(&out->connector);
 
 	drm_object_attach_property(&out->connector.base,
 				   dxg->hotplug_mode_update, 1);
