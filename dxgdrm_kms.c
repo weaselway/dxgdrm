@@ -44,6 +44,9 @@ MODULE_PARM_DESC(flip_timeout_ms,
 static const u32 dxgdrm_primary_formats[] = {
 	DRM_FORMAT_XRGB8888,
 	DRM_FORMAT_ARGB8888,
+	/* The 10-bit formats Mesa's d3d12 driver can allocate (DXGI R10G10B10A2) */
+	DRM_FORMAT_XBGR2101010,
+	DRM_FORMAT_ABGR2101010,
 };
 
 static const u32 dxgdrm_cursor_formats[] = {
