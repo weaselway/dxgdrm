@@ -5,6 +5,7 @@
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_damage_helper.h>
+#include <drm/drm_edid.h>
 #include <drm/drm_fourcc.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_gem_atomic_helper.h>
@@ -523,16 +524,18 @@ dxgdrm_connector_detect(struct drm_connector *connector, bool force)
  * Built by hand: drm_cvt_mode() rounds the width down to a multiple of eight,
  * and a window can have any width.
  *
- * Also sets the physical size and the suggested position, which a compositor
- * reads after probing. Runs with mode_config.mutex held.
+ * Also sets the EDID, the physical size and the suggested position, which a
+ * compositor reads after probing. The modes do not come from the EDID. Runs
+ * with mode_config.mutex held.
  */
 static int dxgdrm_connector_get_modes(struct drm_connector *connector)
 {
 	struct drm_device *dev = connector->dev;
 	struct dxgdrm_device *dxg = to_dxgdrm(dev);
 	struct dxgdrm_output *out = connector_to_output(connector);
+	const struct drm_edid *drm_edid = NULL;
 	struct drm_display_mode *mode;
-	unsigned int w, h, mhz, x, y;
+	unsigned int w, h, mhz, x, y, width_mm, height_mm;
 
 	mutex_lock(&dxg->frame_lock);
 	w = out->mode_width;
@@ -540,9 +543,18 @@ static int dxgdrm_connector_get_modes(struct drm_connector *connector)
 	mhz = out->mode_refresh_mhz;
 	x = out->x;
 	y = out->y;
-	connector->display_info.width_mm = out->width_mm;
-	connector->display_info.height_mm = out->height_mm;
+	width_mm = out->width_mm;
+	height_mm = out->height_mm;
+	/* A copy; NULL also if there is no memory for one. */
+	if (out->edid)
+		drm_edid = drm_edid_alloc(out->edid, out->edid_size);
 	mutex_unlock(&dxg->frame_lock);
+
+	/* Resets the display info, so the size goes in after it. */
+	drm_edid_connector_update(connector, drm_edid);
+	drm_edid_free(drm_edid);
+	connector->display_info.width_mm = width_mm;
+	connector->display_info.height_mm = height_mm;
 
 	drm_object_property_set_value(&connector->base,
 				      dev->mode_config.suggested_x_property, x);
@@ -736,6 +748,8 @@ static int dxgdrm_output_init(struct dxgdrm_device *dxg,
 	if (ret)
 		return ret;
 	drm_connector_attach_hdr_output_metadata_property(&out->connector);
+	/* The core attaches it by itself for other connector types only. */
+	drm_connector_attach_edid_property(&out->connector);
 
 	drm_object_attach_property(&out->connector.base,
 				   dxg->hotplug_mode_update, 1);

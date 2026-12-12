@@ -54,6 +54,7 @@
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/rcupdate.h>
+#include <linux/slab.h>
 #include <linux/workqueue.h>
 
 #include <drm/drm_atomic_helper.h>
@@ -217,6 +218,7 @@ static void dxgdrm_remove(struct platform_device *pdev)
 		dxgdrm_release_flip_locked(out, U64_MAX);
 		spin_unlock_irq(&dxg->base.event_lock);
 		timer_delete_sync(&out->flip_timer);
+		kfree(out->edid);
 	}
 }
 

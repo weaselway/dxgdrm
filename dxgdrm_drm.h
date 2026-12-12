@@ -308,6 +308,15 @@ struct drm_dxgdrm_set_mode {
 	/** @width_mm: the physical size, 0 if unknown. */
 	__u32 width_mm;
 	__u32 height_mm;
+	/**
+	 * @edid_size: bytes at @edid: 0 for no EDID, or 128 to 512 in steps
+	 * of 128. The connector's EDID property and display info come from
+	 * it; the modes do not. Ignored when disconnecting. Different bytes
+	 * count as a change. Since driver version 1.5.
+	 */
+	__u32 edid_size;
+	/** @edid: user pointer to the EDID. Since driver version 1.5. */
+	__u64 edid;
 };
 
 /**

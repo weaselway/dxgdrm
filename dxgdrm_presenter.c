@@ -4,6 +4,7 @@
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 
+#include <drm/drm_edid.h>
 #include <drm/drm_file.h>
 #include <drm/drm_fourcc.h>
 #include <drm/drm_framebuffer.h>
@@ -282,6 +283,7 @@ int dxgdrm_set_mode_ioctl(struct drm_device *dev, void *data,
 	struct dxgdrm_output *out = dxgdrm_output(dev, args->output);
 	bool connected = args->flags & DXGDRM_MODE_CONNECTED;
 	unsigned int mhz = args->refresh_mhz;
+	void *edid = NULL, *old_edid = NULL;
 	bool changed;
 
 	if (!out || (args->flags & ~DXGDRM_MODE_CONNECTED))
@@ -295,6 +297,29 @@ int dxgdrm_set_mode_ioctl(struct drm_device *dev, void *data,
 	if (!mhz)
 		mhz = dxgdrm_default_refresh_mhz();
 
+	if (connected && args->edid_size) {
+		const struct drm_edid *drm_edid;
+		bool valid;
+
+		if (args->edid_size % EDID_LENGTH ||
+		    args->edid_size > 4 * EDID_LENGTH)
+			return -EINVAL;
+		edid = memdup_user(u64_to_user_ptr(args->edid), args->edid_size);
+		if (IS_ERR(edid))
+			return PTR_ERR(edid);
+		drm_edid = drm_edid_alloc(edid, args->edid_size);
+		if (!drm_edid) {
+			kfree(edid);
+			return -ENOMEM;
+		}
+		valid = drm_edid_valid(drm_edid);
+		drm_edid_free(drm_edid);
+		if (!valid) {
+			kfree(edid);
+			return -EINVAL;
+		}
+	}
+
 	mutex_lock(&dxg->frame_lock);
 	if (!connected) {
 		changed = out->connected;
@@ -306,7 +331,9 @@ int dxgdrm_set_mode_ioctl(struct drm_device *dev, void *data,
 			  out->mode_refresh_mhz != mhz ||
 			  out->x != args->x || out->y != args->y ||
 			  out->width_mm != args->width_mm ||
-			  out->height_mm != args->height_mm;
+			  out->height_mm != args->height_mm ||
+			  out->edid_size != args->edid_size ||
+			  (edid && memcmp(out->edid, edid, args->edid_size));
 		out->connected = true;
 		out->mode_width = args->width;
 		out->mode_height = args->height;
@@ -315,8 +342,12 @@ int dxgdrm_set_mode_ioctl(struct drm_device *dev, void *data,
 		out->y = args->y;
 		out->width_mm = args->width_mm;
 		out->height_mm = args->height_mm;
+		old_edid = out->edid;
+		out->edid = edid;
+		out->edid_size = args->edid_size;
 	}
 	mutex_unlock(&dxg->frame_lock);
+	kfree(old_edid);
 
 	/* The compositor probes the connectors again and finds the change. */
 	if (changed)

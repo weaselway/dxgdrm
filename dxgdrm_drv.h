@@ -57,6 +57,9 @@ struct dxgdrm_output {
 	bool connected;
 	unsigned int mode_width, mode_height, mode_refresh_mhz;
 	unsigned int x, y, width_mm, height_mm;
+	/* From the presenter, NULL for none. */
+	void *edid;
+	size_t edid_size;
 
 	/* A Colorspace or EOTF the commit in progress brings, not yet told to
 	 * the presenter. Only the commit touches these. */
