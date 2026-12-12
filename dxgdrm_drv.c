@@ -152,8 +152,11 @@ static const struct drm_driver dxgdrm_driver = {
 	.major			= 1,
 	/* 1.1: DXGDRM_DMABUF_TO_SHARED
 	 * 1.2: DXGDRM_MAX_OUTPUTS outputs; the presenter ioctls take one
-	 * 1.3: DXGDRM_CLAIM_HOST_RESOURCE, the adapter LUID in GET_FRAME */
-	.minor			= 4,
+	 * 1.3: DXGDRM_CLAIM_HOST_RESOURCE, the adapter LUID in GET_FRAME
+	 * 1.4: the vblank period in DXGDRM_SHIFT_VBLANK
+	 * 1.5: the EDID in DXGDRM_SET_MODE; Colorspace and
+	 *      HDR_OUTPUT_METADATA, reported by DXGDRM_GET_FRAME */
+	.minor			= 5,
 	.patchlevel		= 0,
 };
 
