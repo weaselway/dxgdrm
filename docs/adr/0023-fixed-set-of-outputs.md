@@ -23,7 +23,8 @@ connector later is not something DRM supports for a device like this.
   others are disconnected and report no modes until the presenter connects
   them.
 - `DXGDRM_SET_MODE` connects or disconnects an output and sets its mode,
-  refresh rate, physical size and the connector's suggested X and Y. A change
+  refresh rate, physical size, EDID (0027) and the connector's suggested X
+  and Y. A change
   sends a hotplug event, which is how monitors come and go.
 - Every presenter ioctl takes the output it is about; one out of range is
   `-EINVAL`. `DXGDRM_GET_FRAME_NOWAIT` returns `-EAGAIN` when an output has

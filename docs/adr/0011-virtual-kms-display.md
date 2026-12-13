@@ -21,15 +21,15 @@ separate process could get the frames to Windows.
 - The presenter, weaselwayd, uses ioctls on the render node (see 0014). Each
   takes the output it is about:
   - `DXGDRM_GET_FRAME` returns the buffer, its size and format, the damage
-    since the last call, the cursor's image, position and hotspot, and whether
-    a compositor holds DRM master. After the first call the file polls
+    since the last call, the cursor's image, position and hotspot, the
+    frame's colour tag (0027), and whether a compositor holds DRM master. After the first call the file polls
     readable when there is a commit to fetch (`a923e2a`), and
     `DXGDRM_GET_FRAME_NOWAIT` fetches an output without blocking.
   - `DXGDRM_ACK_FRAME` paces the compositor (see 0019).
   - `DXGDRM_READ_PIXELS` copies a dumb buffer's pixels out.
   - `DXGDRM_SET_MODE` connects or disconnects an output, and sets the size of
-    the one mode its connector offers, its suggested position and its
-    physical size. If anything changed it sends a hotplug event, so the
+    the one mode its connector offers, its suggested position, its
+    physical size and its EDID (0027). If anything changed it sends a hotplug event, so the
     screen follows the viewer's window (`e96c179`).
 - Module parameters `width` and `height` set output 0's mode until a
   presenter does (1920 x 1080).

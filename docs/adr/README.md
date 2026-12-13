@@ -37,6 +37,7 @@ and of weaselwayd are in weaselway's `docs/adr`, and are referred to as
 | [0024](0024-resources-shared-by-the-host.md) | The module takes resources the host shares with the VM | Accepted |
 | [0025](0025-ready-commits-run-in-the-caller.md) | Nonblocking commits that are ready run in the caller's thread | Accepted |
 | [0026](0026-builds-go-through-the-flake.md) | All builds go through the flake, and there is no install step | Accepted |
+| [0027](0027-edid-and-hdr-properties.md) | The presenter gives each output an EDID, and the connectors carry the HDR properties | Accepted |
 
 ## Known risks
 
