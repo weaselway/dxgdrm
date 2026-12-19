@@ -33,7 +33,8 @@ the release string, and the old module is rejected. CI runners are not WSL, so
   shipped kernel has.
 - The loader picks the module matching `uname -r`, and a kernel without a
   build is a missing file, not a vermagic error.
-- Supported today: `6.18.40.1`, `6.18.54.1`, `6.18.58.1`, `6.18.64.1` and `6.18.64.2`
-  (`-microsoft-standard-WSL2`), on x86_64 and arm64. `6.18.33.2` was dropped: it has
+- Supported: every release wsl-kernel has a tree for, listed in
+  [its README](https://github.com/weaselway/wsl-kernel#kernel-releases),
+  on x86_64 and arm64. `6.18.33.2` was dropped: it has
   no DRM vblank timer helpers (`drm_vblank_helper.h`), which 0019 needs. A custom kernel set with
   `kernel=` in `.wslconfig` is not covered.
