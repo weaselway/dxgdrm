@@ -42,7 +42,8 @@ nix build                    # dxgdrm-all: one module per kernel wsl-kernel supp
 
 ## Targeting another kernel release
 
-Add it to wsl-kernel with its `add-kernel.sh`, then `nix flake update
+wsl-kernel adds the kernel of each new WSL release with a pull request from
+its daily `update-kernels.yml`. After merging it, run `nix flake update
 wsl-kernel` here. `dxgdrm-all` then carries a module for that release as
 well, and the loader picks the one matching `uname -r`. Whether the release
 needs DRM core or the KMS helpers built as modules is read from its config.

@@ -12,7 +12,8 @@ trees and copied the kbuild setup from here.
 
 ## Decision
 
-- The trees, kgcc, the configs, `kernels` and `add-kernel.sh` live in
+- The trees, kgcc, the configs and the kernel list (`kernels.json`,
+  `update-kernels.py`) live in
   [wsl-kernel](https://github.com/weaselway/wsl-kernel). Its nixpkgs is pinned
   and nobody overrides it with `follows`; this flake's `nixpkgs` follows it.
 - The trees are stock: Microsoft's source and captured config, nothing else.
