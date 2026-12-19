@@ -1,7 +1,7 @@
 # 0006. One build per captured kernel config, keyed on the release
 
-Status: Accepted. The configs, `kernels` and `add-kernel.sh` moved to
-wsl-kernel (0022).
+Status: Accepted. The configs and the kernel list moved to wsl-kernel
+(0022).
 
 ## Context
 
@@ -18,7 +18,7 @@ the release string, and the old module is rejected. CI runners are not WSL, so
   `kernel.release`.
 - CI builds the flake's package of each release, one matrix leg each (see
   0022).
-- The flake has a `kernels` attribute with the source hash of each release.
+- wsl-kernel's `kernels.json` lists the source hash of each release.
   `dxgdrm-all` contains one module per release, at
   `lib/modules/<release>/extra/dxgdrm.ko`, plus the udev rules. For kernels
   without DRM core it also carries those modules and a `modules.dep` (see
@@ -26,15 +26,15 @@ the release string, and the old module is rejected. CI runners are not WSL, so
 
 ## Consequences
 
-- Adding a kernel means adding its config to `conf/` and its hash to
-  `kernels`. Nothing else names a kernel version. wsl-kernel's
-  `add-kernel.sh` does both, from `/proc/config.gz` when run on that kernel,
-  else from the tag's in-tree `config-wsl`, which can lack modules the
-  shipped kernel has.
+- Supported are the kernels of every full WSL release from 3.0.1 on, plus
+  the kernel of the newest WSL release if that is a pre-release. wsl-kernel's
+  `update-kernels.py` applies this rule each day: it adds a kernel with the
+  configs from the kernel images in the release's MSIs, and removes kernels
+  no release covers any more. Nothing else names a kernel version.
 - The loader picks the module matching `uname -r`, and a kernel without a
   build is a missing file, not a vermagic error.
-- Supported: every release wsl-kernel has a tree for, listed in
-  [its README](https://github.com/weaselway/wsl-kernel#kernel-releases),
+- The supported kernels are listed in
+  [wsl-kernel's README](https://github.com/weaselway/wsl-kernel#kernel-releases),
   on x86_64 and arm64. `6.18.33.2` was dropped: it has
   no DRM vblank timer helpers (`drm_vblank_helper.h`), which 0019 needs. A custom kernel set with
   `kernel=` in `.wslconfig` is not covered.
