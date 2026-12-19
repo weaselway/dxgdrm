@@ -41,4 +41,5 @@ like that.
 - An x86_64 tree built on an arm64 host has the same `vmlinux.symvers` as one
   built on x86_64. The CRCs of the arm64 `6.18.58.1` tree match all 5962
   `vmlinux` symbols that WSL 3.0.5's own arm64 modules import.
-- Preparing the kernel tree takes about 6 minutes and 1.8 GB.
+- Preparing the kernel tree takes about 6 minutes. The tree wsl-kernel keeps
+  is about 130 MB.

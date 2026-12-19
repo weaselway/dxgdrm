@@ -58,6 +58,6 @@ mod_unload modversions`, and it loads on that WSL kernel. See [BUILD-NOTES.md](B
 
 ## Notes
 
-- The packages do not reference the kernel trees, which are 1.8 GB each, so
+- The packages do not reference the kernel trees, which are about 130 MB each, so
   garbage collection removes them. The next build fetches them from a binary
   cache or rebuilds them.

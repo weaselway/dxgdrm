@@ -26,7 +26,7 @@ nothing written to `/lib/modules` survives a WSL restart (0005).
 ## Consequences
 
 - Building needs Nix with flakes. The kernel trees come from
-  weaselway.cachix.org, or are built locally, about 6 minutes and 1.8 GB each
+  weaselway.cachix.org, or are built locally, about 6 minutes each
   (0003).
 - The dev shell targets the newest x86_64 kernel only. Other releases and
   arm64 are built with `nix build`.

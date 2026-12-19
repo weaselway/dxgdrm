@@ -107,7 +107,7 @@ sudo udevadm settle
 `result` has the same layout as a release tarball, with one module per
 supported kernel release. Nix downloads the kernel trees from
 weaselway.cachix.org if you add it as a substituter. Otherwise it builds one
-tree per release, which takes about 6 minutes and 1.8 GB each.
+tree per release, which takes about 6 minutes each.
 
 To change the module, build it with `make` in the dev shell. It sets `KDIR` to
 the tree of the newest x86_64 kernel release, with the DRM modules that release

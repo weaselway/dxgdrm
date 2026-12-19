@@ -38,7 +38,7 @@ trees and copied the kbuild setup from here.
 - Adding a kernel touches three repos: wsl-kernel, then dxgdrm's lock, then
   weaselway's.
 - dxgdrm and the Bluetooth modules no longer share a tree with the DRM patch
-  applied. Each derivation copies a 1.8 GB tree to build in.
+  applied. Each derivation copies a tree of about 130 MB to build in.
 - The modules are no longer byte-identical to earlier builds, because the
   build directory changed: the DRM modules differ in their build ID only,
   dxgdrm.ko also in the header paths of its `WARN()` strings. Symbol CRCs
