@@ -30,17 +30,20 @@ a shared handle, because it is not a dma-buf.
 - dzn exports its WSI images this way. WSI's implicit sync then works, and
   mutter waits for the fences before it uses the buffer.
 - The d3d12 Gallium driver exports every buffer this way, which covers GL,
-  GBM and VA-API. A GL client on a compositor without linux-drm-syncobj-v1,
-  such as Chromium on niri, can then put its fence into the dma-buf with
-  `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`, and the compositor waits for it. On a
-  plain shared handle that ioctl fails, the fence is lost, and the
-  compositor sometimes samples a frame that the GPU has not finished.
+  GBM and VA-API. It puts the fence of each batch that writes such a buffer
+  into the dma-buf with `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`, instead of
+  waiting for the GPU on the CPU (Mesa wsl-adr 0004). A GL client on a
+  compositor without linux-drm-syncobj-v1, such as Chromium on niri, can
+  push its own fence the same way. On a plain shared handle that ioctl
+  fails, the fence is lost, and the compositor sometimes samples a frame
+  that the GPU has not finished.
 - Every importer of these dma-bufs has to call the ioctl first: the weaselway
   Mesa does that in `d3d12_resource_from_handle`. A Mesa without it cannot
   import them, so the module and Mesa have to be updated together.
 - Only consumers that look at the reservation object wait for the fences.
-  The d3d12 driver does not, so a d3d12 GL compositor that samples the buffer
-  without polling it first can read an unfinished frame.
+  The weaselway d3d12 driver polls the dma-buf of every imported buffer
+  before it submits work that uses it, so a d3d12 GL compositor that leaves
+  the wait to the driver (sway, Xwayland) is covered too.
 - A framebuffer made from such a dma-buf resolves to the same GEM object, so
   the presenter still finds the shared handle.
 - Other DRM drivers still cannot import these buffers.
